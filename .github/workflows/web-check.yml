@@ -1,0 +1,52 @@
+name: Web validation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check HTML and inline JavaScript
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess, tempfile
+          class Parser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.active = False
+                  self.scripts = []
+                  self.parts = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'script':
+                      a = dict(attrs)
+                      self.active = 'src' not in a and a.get('type', '').lower() in ('', 'module', 'text/javascript', 'application/javascript')
+                      self.parts = []
+              def handle_data(self, data):
+                  if self.active:
+                      self.parts.append(data)
+              def handle_endtag(self, tag):
+                  if tag == 'script' and self.active:
+                      self.scripts.append(''.join(self.parts))
+                      self.active = False
+          p = Path('index.html')
+          source = p.read_text(encoding='utf-8')
+          assert '</html>' in source.lower(), 'Incomplete HTML'
+          parser = Parser()
+          parser.feed(source)
+          assert parser.scripts, 'No inline scripts found'
+          with tempfile.TemporaryDirectory() as d:
+              for i, script in enumerate(parser.scripts):
+                  f = Path(d) / (str(i) + '.mjs')
+                  f.write_text(script, encoding='utf-8')
+                  subprocess.run(['node', '--check', str(f)], check=True)
+          print('Validated', len(parser.scripts), 'inline scripts')
+          PY
