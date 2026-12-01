@@ -1,4 +1,4 @@
-// V14.34 dedicated forecast. Deploy as sales-forecast. Existing store-assistant is unchanged.
+// V14.35 dedicated forecast. Deploy as sales-forecast. Existing store-assistant is unchanged.
 // @ts-nocheck
 function forecastHandler34(env,requestFetch,clock,ownerEmail,ResponseType,timeout){
  const MODEL="gemini-3.5-flash-lite",ORIGIN="https://keunson-sales.github.io";
@@ -37,7 +37,8 @@ function forecastHandler34(env,requestFetch,clock,ownerEmail,ResponseType,timeou
    const state=await rpc("get");
    if(body?.action==="check")return reply({ok:true,ready:true,model:MODEL,state});
    if(body?.action!=="forecast")throw err("INPUT","지원하지 않는 요청");
-   if(state.attempts>=2)throw err("LIMIT","오늘 AI 실행 한도 2회 도달");
+   const dailyLimit=state.daily_limit===5?5:2;
+   if(state.attempts>=dailyLimit)throw err("LIMIT","오늘 AI 실행 한도 "+dailyLimit+"회 도달");
    if(state.pending)throw err("BUSY","다른 기기에서 AI 예측 중");
    const input=body?.context?.sources?.["월간 독립 매출 예측"],dates=expectedDays(today);
    if(body?.context?.today!==today||!Array.isArray(input?.history)||input.history.length<7||input.history.length>56||!Array.isArray(input?.days)||input.days.length!==dates.length||input.days.some((x,i)=>x?.date!==dates[i])||input.history.some(x=>!x||typeof x.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||x.date>=today||!validInt(x.sales,100000000))||new Set(input.history.map(x=>x.date)).size!==input.history.length)throw err("INPUT","과거 매출 자료 또는 예측 날짜 검증 실패");
