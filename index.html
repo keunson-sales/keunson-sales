@@ -325,24 +325,19 @@ const liveDate=(d,ch)=>d>=cutoff&&supported.has(ch);
 const linked=r=>liveDate(r.sale_date,r.channel)&&String(r.notes||'').startsWith(linkMark);
 window.ksIsLiveSales67=liveDate;window.ksIsLinkedSales67=linked;
 window.ksSalesToday=today;
-function mergeWalkin85(owner,manual,rows,from,to){
-  const first='2026-12-03', groups=new Map(), seen=new Set();
-  for(const r of rows){
-    const day=new Date(r.ordered_at).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
-    if(day<first||day<from||day>to)continue;
-    if(seen.has(r.order_id)||!['pos','kiosk'].includes(r.source)||!['active','cancelled'].includes(r.state)||!Number.isSafeInteger(Number(r.sale))||Number(r.sale)<=0)throw Error('워킹 주문 데이터 검토 필요');
-    seen.add(r.order_id);
-    if(!groups.has(day))groups.set(day,{sales:0,orders:0});
-    if(r.state==='active'){const g=groups.get(day);g.sales+=Number(r.sale);g.orders++}
-  }
-  const result=manual.slice(),idx=new Map(result.flatMap((r,i)=>r.channel==='walkin'?[[r.sale_date,i]]:[]));
-  for(const [date,g] of groups){
-    const i=idx.get(date);
-    const base=i===undefined?{user_id:owner,sale_date:date,channel:'walkin',notes:'[광고데이터미입력]',ad_sales:null,ad_spend:null,ad_orders:null,ad_clicks:null,ad_impressions:null}:result[i];
-    const row={...base,...g,_salesSource:'realtime',_walkinProvisional:true};
-    if(i===undefined)result.push(row);else result[i]=row;
-  }
-  return result.sort((a,b)=>b.sale_date.localeCompare(a.sale_date)||a.channel.localeCompare(b.channel));
+function mergeWalkin86(owner,manual,status,from,to,nowMs){
+ const result=manual.slice(),idx=new Map(result.flatMap((r,i)=>r.channel==='walkin'?[[r.sale_date,i]]:[]));
+ const today=new Date(nowMs).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
+ for(const s of status){
+  const date=s.sale_date;if(date<'2026-12-03'||date<from||date>to||s.complete!==true||Number(s.review_count)!==0)continue;
+  const sales=Number(s.active_sales),orders=Number(s.active_count),count=Number(s.collected_count),stamp=Date.parse(s.checked_at);
+  if(!Number.isSafeInteger(sales)||sales<0||!Number.isSafeInteger(orders)||orders<0||!Number.isSafeInteger(count)||count<orders||!Number.isFinite(stamp)||(orders===0&&sales!==0)||(orders>0&&sales<=0))continue;
+  if(date===today&&(nowMs-stamp>20*60*1000||stamp>nowMs+60000))continue;
+  const i=idx.get(date),base=i===undefined?{user_id:owner,sale_date:date,channel:'walkin',notes:'[광고데이터미입력]',ad_sales:null,ad_spend:null,ad_orders:null,ad_clicks:null,ad_impressions:null}:result[i];
+  const row={...base,sales,orders,_salesSource:'realtime',_walkinProvisional:true};
+  if(i===undefined){idx.set(date,result.length);result.push(row)}else result[i]=row;
+ }
+ return result.sort((a,b)=>b.sale_date.localeCompare(a.sale_date)||a.channel.localeCompare(b.channel));
 }
 const walkinCache85=new Map();
 window.ksMergeWalkin85=async function(db,owner,manual,from,to){
@@ -353,13 +348,12 @@ window.ksMergeWalkin85=async function(db,owner,manual,from,to){
  for(const [k,v] of walkinCache85)if(v.expires<=now)walkinCache85.delete(k);
  let entry=[...walkinCache85.values()].find(v=>v.owner===owner&&v.lo<=lo&&v.hi>=hi);
  if(!entry){
-  const key=JSON.stringify([owner,lo,hi]);
-  const start=new Date(lo+'T00:00:00+09:00').toISOString(),end=new Date(next(hi)+'T00:00:00+09:00').toISOString();
-  entry={owner,lo,hi,expires:now+270000,flight:(async()=>{const result=[];for(let i=0;i<100000;i+=500){const res=await db.from('walkin_orders_v110').select('order_id,ordered_at,source,state,sale').eq('owner_id',owner).gte('ordered_at',start).lt('ordered_at',end).order('ordered_at').order('order_id').range(i,i+499);if(res.error)throw Error(res.error.message);result.push(...(res.data||[]));if(!res.data||res.data.length<500)return result;}throw Error('워킹 조회 한도 초과')})()};
-  walkinCache85.set(key,entry);entry.flight.catch(()=>{if(walkinCache85.get(key)===entry)walkinCache85.delete(key)});
+  const k=JSON.stringify([owner,lo,hi]);
+  entry={owner,lo,hi,expires:now+270000,flight:(async()=>{const rows=[];for(let i=0;i<100000;i+=500){const res=await db.from('walkin_day_status_v111').select('sale_date,complete,review_count,collected_count,active_count,active_sales,checked_at').eq('owner_id',owner).gte('sale_date',lo).lte('sale_date',hi).order('sale_date').range(i,i+499);if(res.error)throw Error(res.error.message);rows.push(...(res.data||[]));if(!res.data||res.data.length<500)return rows}throw Error('워킹 조회 한도 초과')})()};
+  walkinCache85.set(k,entry);entry.flight.catch(()=>{if(walkinCache85.get(k)===entry)walkinCache85.delete(k)});
   if(walkinCache85.size>12)walkinCache85.delete(walkinCache85.keys().next().value);
  }
- try{return mergeWalkin85(owner,manual,await entry.flight,lo,hi)}catch(e){console.warn('워킹 자동수집 조회 실패; 기존 저장 매출 유지',e.message);return manual}
+ try{return mergeWalkin86(owner,manual,await entry.flight,lo,hi,Date.now())}catch(e){console.warn('워킹 집계 검증 미확인; 기존 저장 매출 유지');return manual}
 };
 window.ksInvalidateSales=(invalidateRead=true)=>{cache.clear();walkinCache85.clear();if(invalidateRead)window.ksClearReadCache?.('daily_sales')};
 window.ksCombineSales=function(owner,manual,raw,edits,from,to){
@@ -2120,7 +2114,7 @@ e('cpJsonImport').onclick=()=>{if(busy||dirty.size)return status('작업 또는 
 e('cpJsonFile').onchange=async()=>{const file=e('cpJsonFile').files[0];e('cpJsonFile').value='';if(!file||busy||dirty.size)return;busy=true;try{const session=await admin();if(file.size>20*1024*1024)throw Error('파일은 20MB 이하만 가능합니다');const raw=JSON.parse(await file.text());const list=Array.isArray(raw)?raw:raw.reviews;if(!Array.isArray(list)||!list.length||list.length>10000)throw Error('쿠팡 리뷰 JSON 형식 확인');for(const r of list){if(!r||r.platform!=='coupang'||r.store_id!=='1008661'||typeof r.review_key!=='string'||r.review_key!==[r.store_id,r.order_date,r.order_number,r.review_date].join(':')||!/^1008661:\d{4}-\d{2}-\d{2}:[A-Z0-9]+:\d{4}-\d{2}-\d{2}$/.test(r.review_key)||!Number.isInteger(r.rating)||r.rating<1||r.rating>5||typeof r.nickname!=='string'||typeof r.review_text!=='string'||!['candidate','unanswered','unknown'].includes(r.reply_status)|| (r.reply_status==='candidate'&&(typeof r.reply_candidate!=='string'||!r.reply_candidate.trim()))||(r.reply_status==='unanswered'&&r.reply_available!==true))throw Error('잘못된 리뷰 형식: 저장하지 않았습니다');}const unique=[...new Map(list.map(r=>[r.review_key,r])).values()];if(!confirm(`쿠팡 리뷰 ${unique.length}건을 불러올까요? 기존 리뷰는 삭제하지 않습니다.`))return;status('JSON 리뷰 저장 중…');await syncCp(unique,session,'JSON 불러오기');}catch(err){status('JSON 불러오기 실패: '+err.message)}finally{busy=false}};
 e('cpLatest').onclick=()=>cpAction('KS_CP_LATEST');e('cpRegister').onclick=()=>cpAction('KS_CP_QUEUE');e('cpSync').onclick=()=>cpAction('KS_CP_READ');
 db.auth.onAuthStateChange((event,session)=>{if(!session){seq++;rows=[];paged=false;summary=null;matching=0;viewKey='';window.ksReviewPage57.expire(true);dirty.clear();cpEdits.clear();render();e('cpActions').hidden=true;}else if(!e('cpPanel').hidden&&!busy&&!dirty.size&&event==='SIGNED_IN')setTimeout(()=>{if(!busy&&!dirty.size)load()},0)});
-</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.85";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
+</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.86";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
 .ask-answer-actions{display:flex;justify-content:flex-end;margin-top:6px}.ask-answer-actions [hidden],#storeAskAnswer[hidden]{display:none!important}
 @media(max-width:760px){
  main{width:100%;padding:0 8px!important;margin:12px auto!important}header{padding:14px 12px!important}#app,.main-view,.panel,.purchase-section,form,fieldset{min-width:0;max-width:100%}
@@ -2429,13 +2423,28 @@ function walkinStageSummary(rows){
   }
   return result;
 }
-function walkinReceipt85(row){
-  const p=document.createElement('dialog');p.className='fin-dialog';
-  const title=document.createElement('h3');title.textContent='주문 상세 · '+String(row.order_id).split(':').pop();
-  const body=document.createElement('pre');body.style.whiteSpace='pre-wrap';
-  const valid=row.state==='active',parts=String(row.order_id).split(':');
-  body.textContent=[row.source==='pos'?'일반 포스':'키오스크','영수증번호: '+parts.at(-1),'영업일자: '+parts[1],'결제시간: '+time(row.ordered_at),'원거래 결제금액: '+money(row.sale),'카드: '+money(row.card),'현금: '+money(row.cash),'상태: '+(valid?'정상':'취소'),'유효 매출: '+money(valid?row.sale:0),'상품·옵션 상세는 현재 서버 미수집'].join('\n');
-  p.append(title,button('닫기',()=>p.close()),body);document.body.append(p);p.addEventListener('close',()=>p.remove());p.showModal();
+function walkinReceipt86(row){
+ const p=document.createElement('dialog');p.className='fin-dialog';
+ const title=document.createElement('h3');title.textContent='주문 상세 · '+String(row.order_id).split(':').pop();
+ const body=document.createElement('pre');body.style.whiteSpace='pre-wrap';
+ const valid=row.state==='active',parts=String(row.order_id).split(':');
+ body.textContent=[row.source==='pos'?'일반 포스':'키오스크','영수증번호: '+parts.at(-1),'영업일자: '+parts[1],'결제시간: '+time(row.ordered_at),'원거래 결제금액: '+money(row.sale),'카드: '+money(row.card),'현금: '+money(row.cash),'상태: '+(valid?'정상':'취소'),'유효 매출: '+money(valid?row.sale:0)].join('\n');
+ const h=document.createElement('h3');h.textContent='주문 메뉴 및 옵션';
+ const detail=document.createElement('div');detail.textContent='조회 중…';
+ p.append(title,button('닫기',()=>p.close()),body,h,detail);document.body.append(p);p.addEventListener('close',()=>p.remove());p.showModal();
+ (async()=>{try{
+   const owner=await session();const {data,error}=await db().from('walkin_orders_v110').select('items').eq('owner_id',owner).eq('order_id',row.order_id).maybeSingle();
+   if(!p.open)return;
+   if(error)throw error;
+   const items=data?.items;
+   if(!Array.isArray(items)||!items.length){detail.textContent='아직 수집된 상품 내역이 없습니다.';return}
+   const t=document.createElement('table'),header=t.createTHead().insertRow();
+   for(const name of ['메뉴명 / 옵션','수량','금액']){const th=document.createElement('th');th.textContent=name;header.append(th)}
+   const b=t.createTBody();
+   for(const item of items){const tr=b.insertRow();for(const v of [item.name,item.quantity??'—',money(item.amount)])cell(tr,v);
+    for(const opt of Array.isArray(item.options)?item.options:[]){const r=b.insertRow();for(const v of ['└ '+opt.name,opt.quantity??'—',money(opt.amount)])cell(r,v)}}
+   detail.replaceChildren(t);
+ }catch(e){if(p.open)detail.textContent='상품 내역 수집 또는 서버 설정 확인 필요';}})();
 }
 async function loadWalkinStage(n,date,host){
   if(!date||date>today()||date<'2026-12-01'){q('OrderStatus').textContent='워킹 자동수집 자료는 2026-12-01 이후 조회할 수 있습니다.';return}
@@ -2454,7 +2463,7 @@ async function loadWalkinStage(n,date,host){
     }
     if(n!==orderSequence||!d.open)return;
     const summary=walkinStageSummary(data.raw);
-    const label=date<'2026-12-03'?'과거 누락 주문 있음 · 기존 확정 워킹 매출 유지':data.raw.length?'자동수집 잠정 매출 · 기존 수동 매출과 중복 합산 안 함':'자동수집 미확인 · 기존 저장 매출 유지';
+    const label=date<'2026-12-03'?'과거 누락 주문 있음 · 기존 확정 워킹 매출 유지':'수집 주문 내역 · 전체 매출에는 검증 완료된 날짜만 반영';
     q('OrderStatus').textContent=date+' · '+label+' · 일반 포스 '+money(summary.pos.sales)+' / '+summary.pos.orders+'건 · 키오스크 '+money(summary.kiosk.sales)+' / '+summary.kiosk.orders+'건 · 취소 '+(summary.pos.cancelled+summary.kiosk.cancelled)+'건';
     if(!data.raw.length){const p=document.createElement('p');p.textContent='아직 전송된 워킹 주문이 없습니다. 실제 매출이 0원이라는 의미는 아닙니다.';host.append(p);return}
     const table=document.createElement('table'),header=table.createTHead().insertRow();
@@ -2462,7 +2471,7 @@ async function loadWalkinStage(n,date,host){
     const body=table.createTBody();
     for(const row of data.raw.slice().reverse()){
       const tr=body.insertRow(),valid=row.state==='active';
-      for(const value of [time(row.ordered_at),row.source==='pos'?'일반 포스':'키오스크',button(String(row.order_id).split(':').pop(),()=>walkinReceipt85(row)),money(valid?row.sale:0),money(valid?row.card:0),money(valid?row.cash:0),valid?'정상':'취소'])cell(tr,value);
+      for(const value of [time(row.ordered_at),row.source==='pos'?'일반 포스':'키오스크',button(String(row.order_id).split(':').pop(),()=>walkinReceipt86(row)),money(valid?row.sale:0),money(valid?row.card:0),money(valid?row.cash:0),valid?'정상':'취소'])cell(tr,value);
     }
     host.append(table);
   }catch(err){if(n===orderSequence)q('OrderStatus').textContent='워킹 수집 자료 조회 실패: '+err.message}
