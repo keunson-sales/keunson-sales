@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "generation": 1,
+  "version": "1.3.1",
+  "source_commit": "ca6a2b2380775ca8c89949f8dfb33eccec3a4e16",
+  "files": [
+    {
+      "name": "KeunsonCapture_V1_3.py",
+      "path": "collector-updates/releases/0001/KeunsonCapture_V1_3.py",
+      "sha256": "561d550edd9205c09c546f3dc25db2ce20ee0fdf3ad0fd534926a223f0e0a94b",
+      "size": 11117
+    }
+  ]
+}
