@@ -1,0 +1,14 @@
+# Collector automatic updates (Windows)
+
+This release channel is separate from index.html / web UI versions. The one-time installer installs pickup-aware capture V1.3.1 and an hourly scheduled task `KeunsonCollectorUpdateV1` under the existing Windows collector user. It does not change credentials, printers, SQLite databases or the existing 5-minute uploader interval.
+
+## Publishing subsequent updates
+
+1. Validate the collector code with real receipt fixtures and simulated failures. Supported target names: `KeunsonCapture_V1_3.py`, `KeunsonCapture_V1_7.py`, `KeunsonUpload_V1_7.py`. The supervisor and updater are deliberately not remotely replaceable.
+2. Increment integer generation. Commit the complete desired cumulative set of updated modules to `collector-updates/releases/<generation padded to 4 digits>/<filename>`. Include previously released modules that must remain updated if a machine skipped intermediate releases; omit untouched modules for which the installed baseline must be preserved. No credentials, order data or customer receipts in this public repository.
+3. Record the actual byte length and SHA-256 of each exact committed file. Pin `source_commit` to the commit containing all release files. Update `manifest.json` last, with schema=1, integer generation, dotted version, source_commit (40 lowercase hex digits), and files entries containing name, path, sha256, size. Never reuse a generation or overwrite its release directory. Preserve the capture startup marker `Capture ready: 19101-19106` and uploader acknowledgement marker `acknowledged: ... local:` for health checks.
+4. Clients check the manifest once per hour. No update/restart on web-only changes. Files are downloaded over HTTPS from this repository only, checked against the manifest, compiled, and backed up before replacing. On failed startup the updater restores files and suppresses that failed generation; publish a higher generation to retry. Updates defer during recent receipt capture and if the collector is not running. A local modification that differs from the recorded release blocks automated replacement.
+
+## Security and operations
+
+The public repository's write access is the trust boundary. Commit pinning and SHA-256 provide integrity verification, not independent publisher signatures; protect the GitHub account with MFA and restrict write access. Commercial multi-store deployment should use separately signed releases before broad distribution. The updater task runs under the existing interactive Windows user; it does not elevate privileges automatically. It writes only small local updater logs, backups and state in %LOCALAPPDATA%\\KeunsonAuto. The updater never calls Supabase; normal uploader restart may perform its usual sync. Actual Windows scheduling and live upload must be confirmed at the store PC.
