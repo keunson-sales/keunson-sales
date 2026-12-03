@@ -59,7 +59,8 @@ def baemin_receipt_fields(raw):
         hits=[m.group(1) for x in compact if (m:=re.fullmatch(re.escape(label)+r':?(-?\d[\d,]*)원?',x))]
         if len(hits)>1:raise ValueError('ambiguous_delivery_fee')
         return int(hits[0].replace(',','')) if hits else None
-    tip=exact_fee('배달팁'); fee=exact_fee('배달비') if store_delivery else None
+    tip=exact_fee('배달팁') if store_delivery else amount('배달팁',False)
+    fee=exact_fee('배달비') if store_delivery else None
     if store_delivery and tip is not None and fee is not None and tip!=fee:raise ValueError('ambiguous_delivery_fee')
     delivery_fee=tip if tip is not None else fee
     region=None
@@ -100,15 +101,17 @@ def recover_baemin_amounts(root,db,limit=20):
     db.execute('CREATE TABLE IF NOT EXISTS amount_recovery_v114 (hash TEXT PRIMARY KEY)')
     pending=db.execute("SELECT p.hash,p.filename FROM processed p LEFT JOIN amount_recovery_v114 a ON a.hash=p.hash WHERE p.status='review:amount_mismatch' AND p.filename>='20261201' AND a.hash IS NULL ORDER BY p.filename LIMIT ?",(limit,)).fetchall()
     for h,filename in pending:
-        if not re.fullmatch(r'\d{8}-[A-Za-z0-9_-]+\.prn',filename):continue
+        if not re.fullmatch(r'\d{8}-[A-Za-z0-9_-]+\.prn',filename):
+            with db:db.execute('INSERT OR IGNORE INTO amount_recovery_v114 VALUES (?)',(h,))
+            continue
         p=root/'spool'/'Baemin'/filename
         try:
             raw=p.read_bytes()
-            if hashlib.sha256(raw).hexdigest()!=h:continue
-        except OSError:continue
-        # A read error or hash mismatch remains visible and can be retried.
-        try:
-            row=parse(raw)
+            if hashlib.sha256(raw).hexdigest()!=h:raise OSError('hash mismatch')
+        except OSError:
+            with db:db.execute('INSERT OR IGNORE INTO amount_recovery_v114 VALUES (?)',(h,))
+            continue
+        try:row=parse(raw)
         except (ValueError,UnicodeError):
             with db:db.execute('INSERT OR IGNORE INTO amount_recovery_v114 VALUES (?)',(h,))
             continue

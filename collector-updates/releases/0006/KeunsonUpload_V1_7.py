@@ -1123,13 +1123,14 @@ class ReviewRuntime:
         # Optional migration. No extra polling thread; at most one small batch per upload.
         if self.clock()<getattr(self,'evidence_retry_at',0):return
         pending=[]
-        rows=self.db.execute("SELECT w.digest,w.filename FROM review_capture_watch w WHERE w.channel='baemin' AND w.kind='money' ORDER BY w.next_check LIMIT 20").fetchall()
+        rows=self.db.execute("SELECT w.digest,w.filename FROM review_capture_watch w WHERE w.channel='baemin' AND w.kind='money' ORDER BY w.next_check").fetchall()
         for digest,filename in rows:
             key=stable_key('baemin',digest,'money')
             if self.db.execute('SELECT 1 FROM review_evidence_sent_v114 WHERE review_key=?',(key,)).fetchone():continue
             x=baemin_review_evidence(self.root,filename,digest)
             if x and all(type(x[k]) is int and 0<=x[k]<=2147483647 for k in ('gross','discount','total')) and (x['delivery_fee'] is None or type(x['delivery_fee']) is int and 0<=x['delivery_fee']<=2147483647):
                 pending.append(dict(review_key=key,**x))
+                if len(pending)>=20:break
         if not pending:return
         try:
             result=self.request_fn('/rest/v1/rpc/ks_sync_review_evidence_v14104',{'batch':pending},token)
