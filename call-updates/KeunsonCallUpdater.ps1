@@ -25,10 +25,10 @@ function ArgsFor([string]$path) {
   return '-NoProfile -WindowStyle Hidden -Command "& ([ScriptBlock]::Create([IO.File]::ReadAllText('''+$q+''')))"'
 }
 function ValidateManifest($m) {
-  if ($m.schema -ne 1 -or $m.generation -isnot [int] -or $m.generation -lt 1 -or $m.generation -gt 9999) { throw 'Invalid manifest schema or generation' }
+  if ($m.schema -ne 1 -or ($m.generation -isnot [int] -and $m.generation -isnot [long]) -or $m.generation -lt 1 -or $m.generation -gt 9999) { throw 'Invalid manifest schema or generation' }
   if ([string]$m.version -notmatch '^\d+\.\d+(?:\.\d+)?$' -or [string]$m.source_commit -notmatch '^[0-9a-f]{40}$') { throw 'Invalid version or commit' }
   $expected='call-updates/releases/{0:D4}/install.ps1' -f [int]$m.generation
-  if ($m.path -cne $expected -or [string]$m.sha256 -notmatch '^[0-9a-f]{64}$' -or $m.size -isnot [int] -or $m.size -lt 1 -or $m.size -gt 1048576) { throw 'Invalid installer metadata' }
+  if ($m.path -cne $expected -or [string]$m.sha256 -notmatch '^[0-9a-f]{64}$' -or ($m.size -isnot [int] -and $m.size -isnot [long]) -or $m.size -lt 1 -or $m.size -gt 1048576) { throw 'Invalid installer metadata' }
   if ([string]$m.receiver_file -notmatch '^store_messenger_v\d{2,4}\.py$' -or [string]$m.receiver_sha256 -notmatch '^[0-9a-f]{64}$') { throw 'Invalid receiver metadata' }
 }
 if ($Install) {
@@ -42,7 +42,7 @@ if ($Install) {
   $action=New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument (ArgsFor $self)
   $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 1)
   $principal=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-  $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Hourly approved receiver updates; collector unchanged' -Force | Out-Null
   Log 'Receiver update task registered; collector unchanged'
   Write-Host '수신기 자동 업데이트 연결 완료. 기존 주문수집기 설정은 그대로 유지됩니다.' -ForegroundColor Green
@@ -58,7 +58,7 @@ try {
     $loaded=Get-Content -LiteralPath $statePath -Raw -Encoding UTF8|ConvertFrom-Json
     foreach ($key in @('generation','failed_generation','version','receiver_file','receiver_sha256')) { if ($null -ne $loaded.$key) { $state[$key]=$loaded.$key } }
   }
-  $m=Invoke-RestMethod -Uri ($repo+'main/call-updates/manifest.json?ts='+[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -TimeoutSec 25
+  $m=Invoke-RestMethod -UseBasicParsing -Uri ($repo+'main/call-updates/manifest.json?ts='+[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -TimeoutSec 25
   ValidateManifest $m
   if ($m.generation -le [int]$state.generation -or $m.generation -le [int]$state.failed_generation) { Log ('No new generation: '+$m.generation); return }
   $running=@(Get-CimInstance Win32_Process|Where-Object { $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -match '(?i)store_messenger_v\d{2,4}\.py(?:"|\s|$)' })
