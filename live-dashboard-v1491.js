@@ -38,7 +38,8 @@
     const h=historyDays(d),previous=h.prev&&history?.get(h.prev),samples=h.same.map(date=>({date,data:history?.get(date)})).filter(x=>x.data?.observed);
     const full=previous?.observed?summarize(previous.rows,h.prev,DAY,channel):null;
     const prior=previous?.observed?summarize(previous.rows,h.prev,limit,channel):null;
-    const mean=samples.length?Array.from({length:24},(_,i)=>samples.reduce((v,x)=>v+summarize(x.data.rows,x.date,DAY,channel).hours[i],0)/samples.length):null;
+    const totals=samples.map(x=>summarize(x.data.rows,x.date,DAY,channel));
+    const mean=totals.length?Array.from({length:24},(_,i)=>totals.reduce((v,x)=>v+x.hours[i],0)/totals.length):null;
     const meanToNow=samples.length?samples.reduce((v,x)=>v+summarize(x.data.rows,x.date,limit,channel).gross,0)/samples.length:null;
     return {current:s,prior,full,mean,meanToNow,samples:samples.length};
   }
@@ -93,9 +94,9 @@
     b.setAttribute('aria-label',txt);b.setAttribute('aria-describedby','ks1491tip');
     b.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')tooltip(b,txt);});
     b.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')hideTip();});
-    b.addEventListener('focus',()=>tooltip(b,txt));
+    b.addEventListener('focus',()=>{if(matchMedia('(hover: hover)').matches||b.matches(':focus-visible'))tooltip(b,txt);});
     b.addEventListener('blur',hideTip);
-    b.addEventListener('click',e=>{e.stopPropagation();tooltip(b,txt,e.detail!==0&&matchMedia('(hover: none)').matches);});
+    b.addEventListener('click',e=>{e.stopPropagation();tooltip(b,txt);});
   }
   function info(parent,txt){const b=add(parent,'button','ks1491info','ⓘ');b.type='button';bindTip(b,txt);}
   function diff(a,b){return b!=null&&b>0?(a-b)/b*100:null;}
@@ -187,7 +188,7 @@
     const signal=AbortSignal.timeout(16000);
     const [w,h]=await Promise.allSettled([d>=CUTOFF?readWalkin(db,owner,[d],signal):Promise.reject(Error('수집 시작 이전')),history(db,owner,d,signal)]);
     if(!alive())return;
-    const walkKnown=w.status==='fulfilled',walkRows=walkKnown?w.value:[],historyOK=h.status==='fulfilled';
+    const walkKnown=w.status==='fulfilled',walkRows=walkKnown?w.value:[],historyOK=h.status==='fulfilled'&&walkKnown;
     const rows=[...delivery,...walkin(walkRows)];
     const limit=d===day(Date.now())?Math.max(0,Math.min(DAY,Date.now()-start(d))):DAY;
     draw({owner,d,rows,history:historyOK?h.value:new Map(),limit,walkKnown,walkRows,historyOK,alive});
