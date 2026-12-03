@@ -39,8 +39,7 @@
  function init(){
   if(buttons.length)return;
   for(const id of ['homeView','salesView','realtimeView']){const parent=document.getElementById(id);if(!parent)continue;const b=node('button');b.type='button';b.hidden=true;b.style.cssText='display:none;width:100%;text-align:left;padding:12px;margin:0 0 8px;border:1px solid #d97706;border-radius:12px;background:transparent;color:#b45309;font-weight:600';b.onclick=()=>open().catch(()=>{if(dialog.open)dialog.append(node('p','조회 실패 · 다시 열어 주세요.'));});parent.prepend(b);buttons.push(b);}
-  const controls=document.getElementById('plReload')?.parentElement;
-  if(controls){const h=node('button','검토 완료 이력');h.type='button';h.className='secondary';h.onclick=()=>open('resolved').catch(()=>{if(dialog.open)dialog.append(node('p','조회 실패 · 다시 열어 주세요.'));});controls.append(h);}
+  // Completed history remains available inside the review dialog; no standalone sales button.
   dialog=node('dialog');dialog.style.cssText='max-width:min(92vw,640px);max-height:80vh;overflow:auto';document.body.append(dialog);
   document.getElementById('logout')?.addEventListener('click',()=>{uid=null;clear();});
   const db=window.__ksSharedDb;if(db)db.auth.onAuthStateChange((_event,session)=>{const owner=session?.user?.id||null;if(owner!==uid){const previous=pending;clear();uid=owner;if(owner&&previous?.owner===owner)display(previous.count);}});
