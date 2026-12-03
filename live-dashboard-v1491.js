@@ -35,15 +35,15 @@
   }
   function walkin(raw){return raw.filter(r=>r.state==='active').map(r=>({channel:'walkin',order_id:r.order_id,ordered_at:r.ordered_at,gross:r.sale,paid:Number(r.sale)+(r.source==='phone'?Number(r.delivery_fee||0):0),discount:0,discount_known:r.source==='phone',tip:r.source==='phone'?Number(r.delivery_fee||0):0,source:r.source}));}
   function summarize(rows,d,limit=DAY,channel='all'){
-    const hours=Array(24).fill(0);let gross=0,orders=0,recooks=0,recookGross=0,discount=0,paid=0,tip=0,unknown=false;
+    const hours=Array(24).fill(0);let gross=0,orders=0,customerOrders=0,recooks=0,recookBills=0,recookGross=0,discount=0,paid=0,tip=0,unknown=false;
     const base=start(d);
     for(const r of rows){
       if(channel==='delivery'?!DELIVERY.has(r.channel):channel!=='all'&&r.channel!==channel)continue;
       const ms=stamp(r.ordered_at)-base;
       if(!Number.isFinite(ms)||ms<0||ms>=limit||ms>=DAY)continue;
-      const v=amount(r.gross);hours[Math.floor(ms/3600000)]+=v;gross+=v;if(r._recook14102){recooks++;recookGross+=v}else orders++;discount+=amount(r.discount);paid+=amount(r.paid);tip+=amount(r.tip);unknown||=r.discount_known===false;
+      const v=amount(r.gross);hours[Math.floor(ms/3600000)]+=v;gross+=v;if(r._recook14102){recooks++;recookGross+=v;if(root.ksRecook14102.countable(r)){orders++;recookBills++}}else{orders++;customerOrders++}discount+=amount(r.discount);paid+=amount(r.paid);tip+=amount(r.tip);unknown||=r.discount_known===false;
     }
-    return {gross,orders,recooks,recookGross,discount,paid,tip,unknown,hours,aov:orders?(gross-recookGross)/orders:null,discountRate:rate(discount,gross-recookGross)};
+    return {gross,orders,customerOrders,recooks,recookBills,recookGross,discount,paid,tip,unknown,hours,aov:orders?gross/orders:null,discountRate:rate(discount,gross-recookGross)};
   }
   function comparisons(current,d,history,limit,channel='all'){
     const s=summarize(current,d,limit,channel);
@@ -198,12 +198,12 @@
     async function refreshAI(){if(!canRead||aiLoading||!alive())return;aiLoading=true;aiNotice='';paintAI();try{const r=await readSavedAI(db,d);if(!alive())return;ai={owner,date:d,sales:r.sales};aiNotice=r.message;}catch(e){if(alive())aiNotice='조회 실패 · 다시 눌러 주세요';}finally{aiLoading=false;paintAI();}}
     if(canRead){forecast.classList.add('ks1492clickable');forecast.onclick=e=>{if(!e.target.closest('button'))refreshAI();};}
     currentMount={alive,paintAI};paintAI();
-    compareMetric(kpi(stats,'주문수','전일 같은 시각까지의 정상 주문 건수와 비교합니다. 취소·제외 주문은 제외합니다.'),s.orders,walkKnown?prior?.orders:null,'건');
-    compareMetric(kpi(stats,'객단가','배민·쿠팡이츠·요기요·땡겨요·배달특급의 상품매출 ÷ 정상 주문수. 포장과 네이버 제외. 전일은 하루 전체 평균입니다.'),ds.aov,df?.aov);
+    compareMetric(kpi(stats,'주문수','정상 고객 주문과 보상 대상 재조리를 합산합니다. 취소·제외 및 가게 부담·보전불가 재조리는 제외합니다.'),s.orders,walkKnown?prior?.orders:null,'건');
+    compareMetric(kpi(stats,'객단가','배민·쿠팡이츠·요기요·땡겨요·배달특급의 상품매출 ÷ 매출 집계용 주문수(보상 대상 재조리 포함). 포장과 네이버 제외. 전일은 하루 전체 평균입니다.'),ds.aov,df?.aov);
     const discount=kpi(stats,'고객할인','배민·쿠팡이츠·요기요·땡겨요·배달특급의 확인된 고객 할인액 및 해당 상품매출 대비 할인율입니다. 포장과 네이버 제외. 전일은 하루 전체입니다. 미확인 할인은 포함되지 않으며 매장 부담액과 다를 수 있습니다.','discount');
     const dr=add(discount,'div','ks1491metric'),left=add(dr,'div',''),right=add(dr,'div','ks1491side');
     add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'(전일 '+money(df.discount)+')':'전일 —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'(전일 '+df.discountRate.toFixed(2)+'%)':'전일 —');
-    const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(s.recooks)add(sub,'span','','재조리 '+s.recooks+'건 · 상품매출 '+money(s.recookGross)+' (고객 주문수 제외)');if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
+    const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(s.recooks)add(sub,'span','','고객 주문 '+s.customerOrders+'건 + 보상 대상 재조리 '+s.recookBills+'건 = '+s.orders+'건 · 전체 재조리 '+s.recooks+'건 · 상품매출 '+money(s.recookGross));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
     const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 플랫폼별 누적액은 같은 시각까지 비교합니다. 시간대 그래프의 전일 선은 하루 전체, 당일·전주 막대는 현재 시각까지 표시합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
     function legend(parent,vertical,hasWeek,hasPrev){

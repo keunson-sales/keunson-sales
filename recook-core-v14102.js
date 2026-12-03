@@ -5,6 +5,8 @@
  const active=r=>r.burden==='platform'&&['approved','settled'].includes(r.status);
  const gross=r=>active(r)?Number(r.gross):0;
  const demand=r=>Math.max(0,Number(r.sales||0)-Number(r._recookGross14102||0));
+ const demandOrders=r=>Math.max(0,Number(r.orders||0)-Number(r._recookBillCount14103||0));
+ const countable=r=>r._recook14102?active(r):true;
  const clear=()=>cache.clear();
  async function read(db,uid,from,to,details=false,required=false){
   if(!uid||!from||!to||to<cutoff)return [];from=from<cutoff?cutoff:from;to=to>today()?today():to;if(from>to)return [];
@@ -21,12 +23,12 @@
  }
  function merge(uid,base,raw,from,to){
   const rows=base.map(r=>({...r})),index=new Map(rows.map((r,i)=>[r.sale_date+'|'+r.channel,i])),groups=new Map();
-  for(const r of rows){if(r.sale_date<from||r.sale_date>to)continue;if(r._recookGross14102!==undefined){r.sales=demand(r);delete r._recookGross14102;delete r._recookCount14102}}
-  for(const r of new Map(raw.map(r=>[r.id,r])).values()){const date=day(r.ordered_at);if(date<from||date>to||date<cutoff)continue;const n=Number(r.gross);if(!Number.isSafeInteger(n)||n<=0)throw Error('재조리 금액 확인 필요');const k=date+'|'+r.channel,g=groups.get(k)||{date,channel:r.channel,gross:0,count:0};g.gross+=gross(r);g.count++;groups.set(k,g)}
-  for(const [k,g] of groups){const i=index.get(k),r=i===undefined?{user_id:uid,sale_date:g.date,channel:g.channel,sales:0,orders:0,ad_sales:null,ad_spend:null,ad_orders:null,notes:'[광고데이터미입력]',_salesSource:'realtime'}:rows[i];const merged={...r,sales:Number(r.sales||0)+g.gross,_recookGross14102:g.gross,_recookCount14102:g.count};if(i===undefined)rows.push(merged);else rows[i]=merged}
+  for(const r of rows){if(r.sale_date<from||r.sale_date>to)continue;if(r._recookGross14102!==undefined){r.sales=demand(r);r.orders=demandOrders(r);delete r._recookGross14102;delete r._recookCount14102;delete r._recookBillCount14103}}
+  for(const r of new Map(raw.map(r=>[r.id,r])).values()){const date=day(r.ordered_at);if(date<from||date>to||date<cutoff)continue;const n=Number(r.gross);if(!Number.isSafeInteger(n)||n<=0)throw Error('재조리 금액 확인 필요');const k=date+'|'+r.channel,g=groups.get(k)||{date,channel:r.channel,gross:0,count:0,billCount:0};g.gross+=gross(r);g.count++;if(active(r))g.billCount++;groups.set(k,g)}
+  for(const [k,g] of groups){const i=index.get(k),r=i===undefined?{user_id:uid,sale_date:g.date,channel:g.channel,sales:0,orders:0,ad_sales:null,ad_spend:null,ad_orders:null,notes:'[광고데이터미입력]',_salesSource:'realtime'}:rows[i];const merged={...r,sales:Number(r.sales||0)+g.gross,orders:Number(r.orders||0)+g.billCount,_recookGross14102:g.gross,_recookCount14102:g.count,_recookBillCount14103:g.billCount};if(i===undefined)rows.push(merged);else rows[i]=merged}
   return rows.sort((a,b)=>b.sale_date.localeCompare(a.sale_date)||a.channel.localeCompare(b.channel));
  }
  function liveRows(rows){return rows.map(r=>({...r,_recook14102:true,gross:gross(r),referenceGross:Number(r.gross),discount:0,paid:0,tip:0,discount_known:true,region:'재조리'}))}
- window.ksRecook14102={read,merge,liveRows,clear,day,today,active,gross,demand,names,labels,cutoff};
+ window.ksRecook14102={read,merge,liveRows,clear,day,today,active,gross,demand,demandOrders,countable,names,labels,cutoff};
  window.addEventListener('ks-sales-changed',clear);
 })();
