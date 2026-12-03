@@ -1,4 +1,4 @@
-/* V14.90-dev2 staging: piggyback review count on the existing sales RPC. No polling. */
+/* V14.90-dev4 staging: piggyback review count on the existing sales RPC. No polling. */
 (function(root){
  const cooldown=new Map();
  const nonnegative=n=>Number.isSafeInteger(n)&&n>=0;
@@ -34,5 +34,22 @@
   }
   throw Error('워킹 조회 한도 초과');
  }
+ const liveCooldown=new Map();
+ // Replace only the first existing live-order page; never issue a count-only request.
+ async function livePage(db,owner,day,offset,signal,legacy){
+  if(offset!==0||(liveCooldown.get(owner)||0)>Date.now())return {response:await legacy(),count:null};
+  try{
+   const res=await db.rpc('ks_live_orders_review_v113',{p_day:day}).abortSignal(signal);
+   if(signal.aborted)throw Error('조회 응답 시간 초과');
+   if(res.error||!Array.isArray(res.data?.rows)||res.data.rows.length>500)throw Error('combined live orders unavailable');
+   liveCooldown.delete(owner);
+   return {response:{data:res.data.rows,error:null},count:reviewSummary(res.data)};
+  }catch(e){
+   if(signal.aborted)throw e;
+   liveCooldown.set(owner,Date.now()+900000);
+   return {response:await legacy(),count:null};
+  }
+ }
+ root.ksReadLiveReview113=livePage;
  root.ksReadWalkinReview113=read;
 })(typeof window==='undefined'?globalThis:window);
