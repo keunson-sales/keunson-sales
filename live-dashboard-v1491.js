@@ -33,7 +33,7 @@
     const latest=new Map(edits.map(x=>[key(x),x]));
     return raw.flatMap(r=>{const x=latest.get(key(r));if(!x||x.action==='restore')return [r];if(['cancel','exclude'].includes(x.action))return [];return [{...r,gross:x.gross,discount:x.discount,paid:x.gross-x.discount,tip:x.tip,discount_known:true}]});
   }
-  function walkin(raw){return raw.filter(r=>r.state==='active').map(r=>({channel:'walkin',order_id:r.order_id,ordered_at:r.ordered_at,gross:r.sale,paid:r.sale,discount:0,discount_known:false,tip:0,source:r.source}));}
+  function walkin(raw){return raw.filter(r=>r.state==='active').map(r=>({channel:'walkin',order_id:r.order_id,ordered_at:r.ordered_at,gross:r.sale,paid:Number(r.sale)+(r.source==='phone'?Number(r.delivery_fee||0):0),discount:0,discount_known:r.source==='phone',tip:r.source==='phone'?Number(r.delivery_fee||0):0,source:r.source}));}
   function summarize(rows,d,limit=DAY,channel='all'){
     const hours=Array(24).fill(0);let gross=0,orders=0,discount=0,paid=0,tip=0,unknown=false;
     const base=start(d);
@@ -78,7 +78,7 @@
     }
     throw Error('비교 자료 조회 한도');
   }
-  const readWalkin=(db,owner,dates,signal)=>readPages(db,owner,'walkin_orders_v110','order_id,ordered_at,source,state,sale,card,cash',['ordered_at','order_id'],dates,signal);
+  const readWalkin=async(db,owner,dates,signal)=>{const wanted=new Set(dates),sorted=dates.slice().sort();if(!sorted.length)return [];const [raw,phone]=await Promise.all([readPages(db,owner,'walkin_orders_v110','order_id,ordered_at,source,state,sale,card,cash',['ordered_at','order_id'],dates,signal),root.ksPhoneDelivery14101.read(db,owner,sorted[0],sorted.at(-1))]);return [...raw,...phone.filter(r=>wanted.has(day(r.ordered_at)))];};
   async function history(db,owner,d,signal){
     const {dates}=historyDays(d);
     if(!dates.length)return new Map();
@@ -237,7 +237,7 @@
       const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0,x.week?.gross||0]));
       for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');if(x.week?.gross!=null)add(track,'i').style.width=100*x.week?.gross/max+'%';add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n전일 '+money(x.prior?.gross)+'\n전주 '+money(x.week?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
       const footer=add(platform,'div','ks1491head');const all=add(footer,'button','secondary','전체 보기');all.type='button';all.onclick=()=>{selection='all';hourly();platforms();};
-      if(walkKnown){const p=walkRows.filter(r=>r.state==='active'&&r.source==='pos'),k=walkRows.filter(r=>r.state==='active'&&r.source==='kiosk');add(platform,'p','ks1491muted','포스 '+p.length+'건 · '+money(p.reduce((v,r)=>v+amount(r.sale),0))+' / 키오스크 '+k.length+'건 · '+money(k.reduce((v,r)=>v+amount(r.sale),0)));}else add(platform,'p','ks1491muted','포장 수집 자료 조회 불가');
+      if(walkKnown){const p=walkRows.filter(r=>r.state==='active'&&r.source==='pos'),k=walkRows.filter(r=>r.state==='active'&&r.source==='kiosk');add(platform,'p','ks1491muted','포스 '+p.length+'건 · '+money(p.reduce((v,r)=>v+amount(r.sale),0))+' / 키오스크 '+k.length+'건 · '+money(k.reduce((v,r)=>v+amount(r.sale),0))+' / 전화배달 '+walkRows.filter(r=>r.state==='active'&&r.source==='phone').length+'건 · '+money(walkRows.filter(r=>r.state==='active'&&r.source==='phone').reduce((v,r)=>v+amount(r.sale),0)));}else add(platform,'p','ks1491muted','포장 수집 자료 조회 불가');
     }
     hourly();platforms();old.replaceWith(grid);breakdowns();
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
