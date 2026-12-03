@@ -1,4 +1,4 @@
-/* KEUNSON V14.92 — dashboard module; read-only, no independent polling. */
+/* KEUNSON V14.94 — dashboard module; read-only, no independent polling. */
 (function install(root){
   'use strict';
   const CHANNELS=[['baemin','배민','배민','#18a6a2'],['coupang','쿠팡이츠','CE','#d85a30'],['yogiyo','요기요','요기','#e93866'],['ddangyo','땡겨요','땡','#e97d23'],['special','배달특급','특급','#385fc8'],['naver','네이버','N','#0ba953'],['walkin','포장주문','포장','#64748b']];
@@ -26,8 +26,8 @@
   const pct=n=>n==null?'—':n.toFixed(1)+'%';
   const key=r=>JSON.stringify([r.channel,r.order_id,stamp(r.ordered_at)]);
   function historyDays(d){
-    const prev=shift(d,-1),same=Array.from({length:7},(_,i)=>shift(d,-7*(i+1))).filter(x=>x>=CUTOFF);
-    return {prev:prev>=CUTOFF?prev:null,same,dates:[prev,...same].filter(x=>x>=CUTOFF)};
+    const prev=shift(d,-1),week=shift(d,-7);
+    return {prev:prev>=CUTOFF?prev:null,week:week>=CUTOFF?week:null,dates:[prev,week].filter(x=>x>=CUTOFF)};
   }
   function adjusted(raw,edits){
     const latest=new Map(edits.map(x=>[key(x),x]));
@@ -47,14 +47,20 @@
   }
   function comparisons(current,d,history,limit,channel='all'){
     const s=summarize(current,d,limit,channel);
-    const h=historyDays(d),previous=h.prev&&history?.get(h.prev),samples=h.same.map(date=>({date,data:history?.get(date)})).filter(x=>x.data?.observed);
+    const h=historyDays(d),previous=h.prev&&history?.get(h.prev),weekly=h.week&&history?.get(h.week);
     const full=previous?.observed?summarize(previous.rows,h.prev,DAY,channel):null;
     const prior=previous?.observed?summarize(previous.rows,h.prev,limit,channel):null;
-    const totals=samples.map(x=>summarize(x.data.rows,x.date,DAY,channel));
-    const mean=totals.length?Array.from({length:24},(_,i)=>totals.reduce((v,x)=>v+x.hours[i],0)/totals.length):null;
-    const meanToNow=samples.length?samples.reduce((v,x)=>v+summarize(x.data.rows,x.date,limit,channel).gross,0)/samples.length:null;
-    return {current:s,prior,full,mean,meanToNow,samples:samples.length};
+    const week=weekly?.observed?summarize(weekly.rows,h.week,limit,channel):null;
+    return {current:s,prior,full,week};
   }
+  const groupModes=[['1','1시간'],['2','2시간'],['3','3시간'],['4','4시간'],['period','시간 구분']];
+  function timeGroups(mode){
+    if(mode==='period')return [{from:0,to:6,label:'야간'},{from:6,to:11,label:'아침'},{from:11,to:13,label:'점심'},{from:13,to:17,label:'오후'},{from:17,to:24,label:'저녁'}];
+    const n=[1,2,3,4].includes(Number(mode))?Number(mode):1;
+    return Array.from({length:24/n},(_,i)=>({from:i*n,to:(i+1)*n,label:n===1?String(i).padStart(2,'0'):String(i*n).padStart(2,'0')+'~'+String((i+1)*n).padStart(2,'0')}));
+  }
+  const groupLabel=g=>String(g.from).padStart(2,'0')+':00 ~ '+String(g.to).padStart(2,'0')+':00';
+  const grouped=(hours,groups,limit)=>hours?groups.map(g=>g.from*3600000>=limit?null:hours.slice(g.from,g.to).reduce((a,b)=>a+b,0)):null;
   async function readPages(db,owner,table,columns,order,dates,signal){
     if(!dates.length)return [];
     const ranges=dates.map(d=>[new Date(start(d)).toISOString(),new Date(start(d)+DAY).toISOString()]);
@@ -93,7 +99,7 @@
     while(cache.size>12)cache.delete(cache.keys().next().value);
     return promise;
   }
-  let ai=null,currentMount=null,selection='all',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
+  let ai=null,currentMount=null,selection='all',groupMode='1',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
   const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x};
   const add=(parent,tag,cls,txt)=>{const x=el(tag,cls,txt);parent.append(x);return x};
   function hideTip(){if(tipNode)tipNode.hidden=true;tipAnchor=null;}
@@ -144,7 +150,7 @@
     return {sales:Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null,message:Number.isSafeInteger(v)&&v>0&&v<=100000000?'':'저장된 AI 예측 없음 · AI 경영관리에서 분석 실행'};
   }
   function invalidate(){cache.clear();}
-  function reset(){invalidate();ai=null;currentMount=null;selection='all';scope='';hideTip();}
+  function reset(){invalidate();ai=null;currentMount=null;selection='all';groupMode='1';scope='';hideTip();}
   function style(){
     if(document.getElementById('ks1491style'))return;
     const s=el('style');s.id='ks1491style';s.textContent=`
@@ -163,11 +169,15 @@
 .ks1492clickable{cursor:pointer}.ks1492clickable:hover{border-color:#a8c7fa}.ks1492aiAction{display:inline-block!important;background:transparent!important;color:#2459a4!important;border:0!important;padding:5px 0!important;margin:6px 0 0!important;font-size:11px!important;min-height:26px!important;text-align:left!important}
 .ks1491icon{position:relative;overflow:hidden}.ks1492logo{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;background:#fff;border-radius:8px}
 @media(min-width:1101px){.ks1491grid{align-items:stretch}.ks1491grid>.ks1491card:first-child{display:flex;flex-direction:column}.ks1491graph{flex:1;min-height:300px;grid-template-rows:minmax(300px,1fr)}.ks1491axis,.ks1491plot{height:auto;min-height:300px}.ks1491hours{margin-top:7px}.ks1491channel{min-height:42px!important;padding:4px 3px!important}.ks1491channels{gap:3px}}
+
+.ks1494groups{display:flex;justify-content:flex-end;margin-bottom:3px}.ks1494groups select{width:auto!important;min-width:96px!important;font-size:12px!important;padding:5px 8px!important}
+#app #plTables .ks1491hours button{display:block!important;min-width:0!important;min-height:24px!important;width:100%!important;background:transparent!important;color:var(--ks-muted,#64748b)!important;border:0!important;padding:2px 0!important;font-size:10px!important;line-height:1.2!important;box-shadow:none!important}
+@media(max-width:600px){#app #plTables .ks1491hours[data-group="1"] button:nth-child(even){visibility:hidden}#app #plTables .ks1491hours:not([data-group="1"]) button{visibility:visible;font-size:9px!important}}
 `;document.head.append(s);
     if(!eventsReady){eventsReady=true;document.addEventListener('pointerdown',e=>{if(tipAnchor&&!tipAnchor.contains(e.target))hideTip();});document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip();});root.addEventListener('ks-sales-changed',invalidate);document.getElementById('logout')?.addEventListener('click',reset);}
   }
   function draw(ctx){
-    const {db,owner,d,rows,history:hist,limit,walkKnown,historyOK,walkRows,alive}=ctx;
+    const {db,owner,d,rows,history:hist,limit,walkKnown,historyOK,walkRows,alive,renderBreakdowns}=ctx;
     if(!alive())return;style();hideTip();
     const mountScope=JSON.stringify([owner,d]);if(scope!==mountScope){scope=mountScope;selection='all';}
     const stats=document.getElementById('plStats'),tables=document.getElementById('plTables');
@@ -195,40 +205,43 @@
     add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'(전일 '+money(df.discount)+')':'전일 —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'(전일 '+df.discountRate.toFixed(2)+'%)':'전일 —');
     const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
-    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','오늘: 선택일 수집 매출 · 평균: 이전 같은 요일 중 주문 자료가 있는 최대 7일의 시간대별 평균 · 전일: 전날 실제 시간대별 수집 매출. 플랫폼별 비교는 선택일과 같은 시각까지의 누적액입니다. 자료 없음과 실제 0원은 다릅니다. 평균·전일은 수집된 자료 기준이며 완전한 매출을 보장하지 않습니다.');
-    function legend(parent,vertical,avgN,hasPrev){
-      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','오늘',true],['avg','평균'+(avgN?' ('+avgN+'일)':''),avgN>0],[vertical?'vertical':'prev','전일',hasPrev]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
+    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 오늘 조회 시 세 기준 모두 현재 시각까지 집계하며, 진행 중인 구간은 같은 시각까지 비교합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
+    function legend(parent,vertical,hasWeek,hasPrev){
+      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','당일',true],['avg','전주',hasWeek],[vertical?'vertical':'prev','전일',hasPrev]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
     }
     function hourly(){
-      hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),v=cc.current.hours,p=cc.full?.hours,a=cc.mean;
-      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 상품매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'오늘 막대는 수집된 실적입니다. 평균은 같은 요일의 과거 자료 최대 7일, 전일 선은 전날 각 시간대 매출입니다. 진행 중인 시간은 현재까지의 실적입니다.');
-      legend(head,false,cc.samples,!!p);
-      const maxValue=Math.max(1,...v,...(p||[]),...(a||[])),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
+      hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),p=grouped(cc.prior?.hours,groups,limit),a=grouped(cc.week?.hours,groups,limit);
+      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 상품매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일, 전일, 정확히 7일 전 같은 요일을 같은 시각까지 비교합니다. 시간 묶음을 변경할 수 있습니다. 미수집 자료는 제외합니다.');
+      legend(head,false,!!a,!!p);
+      const controls=add(hour,'div','ks1494groups'),sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>{groupMode=sel.value;hideTip();hourly();breakdowns();};
+      const maxValue=Math.max(1,...v.map(x=>x??0),...(p||[]).map(x=>x??0),...(a||[]).map(x=>x??0)),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
       const gr=add(hour,'div','ks1491graph'),axis=add(gr,'div','ks1491axis');for(let i=4;i>=0;i--)add(axis,'span','',max>=10000?(max*i/4/10000).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만':format(max*i/4));
-      const plot=add(gr,'div','ks1491plot');
-      for(let i=0;i<24;i++){
+      const plot=add(gr,'div','ks1491plot');plot.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';
+      const msg=(g,i)=>groupLabel(g)+' · '+(selection==='all'?'전체':CHANNELS.find(x=>x[0]===selection)[1])+'\n당일 '+money(v[i])+'\n전일 '+money(p?.[i])+'\n전주 '+money(a?.[i]);
+      for(let i=0;i<groups.length;i++){
         const b=add(plot,'button');b.type='button';
-        if(a)add(b,'i','ks1491bar').style.height=100*a[i]/max+'%';
-        add(b,'i','ks1491bar real').style.height=100*v[i]/max+'%';
-        bindTip(b,String(i).padStart(2,'0')+'시 · '+(selection==='all'?'전체':CHANNELS.find(x=>x[0]===selection)[1])+'\n오늘 '+money(v[i])+'\n전일 '+money(p?.[i])+'\n평균 '+money(a?.[i]));
+        if(a?.[i]!=null)add(b,'i','ks1491bar').style.height=100*a[i]/max+'%';
+        if(v[i]!=null)add(b,'i','ks1491bar real').style.height=100*v[i]/max+'%';
+        bindTip(b,msg(groups[i],i));
       }
-      if(p){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 240 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','ks1491line');svg.setAttribute('aria-hidden','true');const points=p.map((n,i)=>(i*10+5)+','+(100-100*n/max)).join(' ');for(const [stroke,width] of [['#ffffff',3],['#7967cc',1.5]]){const line=document.createElementNS(ns,'polyline');for(const [k,v] of Object.entries({points,fill:'none',stroke,'stroke-width':width,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round'}))line.setAttribute(k,v);svg.append(line);}plot.append(svg);}
-      const labels=add(hour,'div','ks1491hours');for(let i=0;i<24;i++)add(labels,'span','',String(i).padStart(2,'0'));
-      if(!historyOK)add(hour,'p','ks1491muted','비교 자료 조회 실패 · 현재 매출만 표시');else if(!cc.samples)add(hour,'p','ks1491muted','같은 요일 평균 자료가 쌓이면 자동 표시됩니다.');
+      if(p){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+groups.length*10+' 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','ks1491line');svg.setAttribute('aria-hidden','true');const points=p.map((n,i)=>n==null?null:(i*10+5)+','+(100-100*n/max)).filter(Boolean).join(' ');if(points){for(const [stroke,width] of [['#ffffff',3],['#7967cc',1.5]]){const line=document.createElementNS(ns,'polyline');for(const [k,v] of Object.entries({points,fill:'none',stroke,'stroke-width':width,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round'}))line.setAttribute(k,v);svg.append(line);}if(p.filter(n=>n!=null).length===1){const dot=document.createElementNS(ns,'circle');dot.setAttribute('cx','5');dot.setAttribute('cy',String(100-100*p[0]/max));dot.setAttribute('r','0.9');dot.setAttribute('fill','#7967cc');svg.append(dot);}plot.append(svg);}}
+      const labels=add(hour,'div','ks1491hours');labels.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';labels.dataset.group=groupMode;groups.forEach((g,i)=>{const b=add(labels,'button','',g.label);b.type='button';bindTip(b,msg(g,i));});
+      if(!historyOK)add(hour,'p','ks1491muted','비교 자료 조회 실패 · 현재 매출만 표시');
     }
+    function breakdowns(){renderBreakdowns?.(rows,timeGroups(groupMode),walkKnown,groupLabel);}
     function platforms(){
-      platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','플랫폼별 상품매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 전일과 평균은 같은 시각까지의 누적액입니다.');
-      legend(head,true,c.samples,!!c.prior);
+      platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','플랫폼별 상품매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 전일과 전주는 같은 시각까지의 누적액입니다.');
+      legend(head,true,!!c.week,!!c.prior);
       const list=add(platform,'div','ks1491channels'),data=CHANNELS.map(ch=>({ch,...comparisons(rows,d,hist,limit,ch[0])}));
-      const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0,x.meanToNow||0]));
-      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');if(x.meanToNow!=null)add(track,'i').style.width=100*x.meanToNow/max+'%';add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n전일 '+money(x.prior?.gross)+'\n평균 '+money(x.meanToNow),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
+      const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0,x.week?.gross||0]));
+      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');if(x.week?.gross!=null)add(track,'i').style.width=100*x.week?.gross/max+'%';add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n전일 '+money(x.prior?.gross)+'\n전주 '+money(x.week?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
       const footer=add(platform,'div','ks1491head');const all=add(footer,'button','secondary','전체 보기');all.type='button';all.onclick=()=>{selection='all';hourly();platforms();};
       if(walkKnown){const p=walkRows.filter(r=>r.state==='active'&&r.source==='pos'),k=walkRows.filter(r=>r.state==='active'&&r.source==='kiosk');add(platform,'p','ks1491muted','포스 '+p.length+'건 · '+money(p.reduce((v,r)=>v+amount(r.sale),0))+' / 키오스크 '+k.length+'건 · '+money(k.reduce((v,r)=>v+amount(r.sale),0)));}else add(platform,'p','ks1491muted','포장 수집 자료 조회 불가');
     }
-    hourly();platforms();old.replaceWith(grid);
+    hourly();platforms();old.replaceWith(grid);breakdowns();
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
   }
-  async function render({db,owner,d,delivery,alive}){
+  async function render({db,owner,d,delivery,alive,renderBreakdowns}){
     if(!alive())return;
     const signal=AbortSignal.timeout(16000);
     const [w,h]=await Promise.allSettled([d>=CUTOFF?readWalkin(db,owner,[d],signal):Promise.reject(Error('수집 시작 이전')),history(db,owner,d,signal)]);
@@ -236,8 +249,8 @@
     const walkKnown=w.status==='fulfilled',walkRows=walkKnown?w.value:[],historyOK=h.status==='fulfilled'&&walkKnown;
     const rows=[...delivery,...walkin(walkRows)];
     const limit=d===day(Date.now())?Math.max(0,Math.min(DAY,Date.now()-start(d))):DAY;
-    draw({db,owner,d,rows,history:historyOK?h.value:new Map(),limit,walkKnown,walkRows,historyOK,alive});
+    draw({db,owner,d,rows,history:historyOK?h.value:new Map(),limit,walkKnown,walkRows,historyOK,alive,renderBreakdowns});
   }
-  const api={render,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,readPages,history,readSavedAI};
+  const api={render,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
   root.ksLiveDashboard1491=api;return api;
 })(globalThis);
