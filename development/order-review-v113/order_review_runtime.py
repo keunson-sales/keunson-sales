@@ -1,0 +1,75 @@
+"""Staged uploader hook. No independent threads, timers, or sales writes."""
+import hashlib
+import sqlite3
+import time
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from order_review_core import ReviewStore
+from order_review_incremental import IncrementalCaptureReviews, SOURCES, valid_filename
+
+class ReviewRuntime:
+    def __init__(self, root, owner, request_fn, clock=time.monotonic):
+        if not owner:
+            raise ValueError('owner required')
+        self.clock, self.request_fn, self.retry_at = clock, request_fn, 0
+        self.owner, self.root, self.recovery_retry_at = owner, Path(root), 0
+        tag = hashlib.sha256(owner.encode('utf-8')).hexdigest()[:24]
+        self.db = sqlite3.connect(Path(root)/'db'/f'order_review_v113_{tag}.sqlite', timeout=2)
+        try:
+            self.store = ReviewStore(self.db)
+            self.bridge = IncrementalCaptureReviews(root,self.store)
+        except Exception:
+            self.db.close()
+            raise
+
+    def inspect(self, verify_recovery=None):
+        return self.bridge.tick(verify_recovery)
+
+    def verifier(self, token, sent, parse_baemin, parse_coupang):
+        """At most two exact-order server checks per ordinary upload cycle.
+        Only a previously rejected receipt that now parses and has a local upload ACK
+        qualifies. Never close a review based solely on a successful HTTP status.
+        """
+        budget = 2
+        def verify(channel,digest,filename):
+            nonlocal budget
+            if budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
+                return False
+            try:
+                with (self.root/'spool'/SOURCES[channel][1]/filename).open('rb') as f:
+                    raw=f.read(65537)
+                if len(raw)>65536 or hashlib.sha256(raw).hexdigest()!=digest:
+                    return False
+                if channel=='baemin':
+                    oid,stamp,_,gross,discount,paid,tip,_=parse_baemin(raw)
+                    expected=dict(gross=gross,discount=discount,paid=paid,tip=tip)
+                else:
+                    oid,stamp,gross,discount,paid,base,dd,tip,total,_=parse_coupang(raw)
+                    expected=dict(gross=gross,discount=discount,paid=paid,delivery_base=base,delivery_discount=dd,tip=tip,total=total)
+                ordered=datetime.fromisoformat(stamp).replace(tzinfo=timezone(timedelta(hours=9))).isoformat()
+                if (channel,oid,ordered) not in sent:
+                    return False
+                params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+channel,order_id='eq.'+oid,ordered_at='eq.'+ordered,select=','.join(expected),limit=2))
+            except (OSError,ValueError,TypeError,IndexError,AttributeError):
+                return False
+            budget-=1
+            try:
+                actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
+                return isinstance(actual,list) and len(actual)==1 and all(k in actual[0] and actual[0][k]==v for k,v in expected.items())
+            except Exception:
+                self.recovery_retry_at=self.clock()+3600
+                return False
+        return verify
+
+    def flush(self, token):
+        if self.clock() < self.retry_at:
+            return 0
+        try:
+            return self.store.sync(lambda batch:self.request_fn('/rest/v1/rpc/ks_sync_order_reviews_v113',{'batch':batch},token))
+        except Exception:
+            self.retry_at = self.clock()+3600
+            raise
+
+    def close(self):
+        self.db.close()
