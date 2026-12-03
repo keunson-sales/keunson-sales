@@ -35,15 +35,15 @@
   }
   function walkin(raw){return raw.filter(r=>r.state==='active').map(r=>({channel:'walkin',order_id:r.order_id,ordered_at:r.ordered_at,gross:r.sale,paid:Number(r.sale)+(r.source==='phone'?Number(r.delivery_fee||0):0),discount:0,discount_known:r.source==='phone',tip:r.source==='phone'?Number(r.delivery_fee||0):0,source:r.source}));}
   function summarize(rows,d,limit=DAY,channel='all'){
-    const hours=Array(24).fill(0);let gross=0,orders=0,discount=0,paid=0,tip=0,unknown=false;
+    const hours=Array(24).fill(0);let gross=0,orders=0,recooks=0,recookGross=0,discount=0,paid=0,tip=0,unknown=false;
     const base=start(d);
     for(const r of rows){
       if(channel==='delivery'?!DELIVERY.has(r.channel):channel!=='all'&&r.channel!==channel)continue;
       const ms=stamp(r.ordered_at)-base;
       if(!Number.isFinite(ms)||ms<0||ms>=limit||ms>=DAY)continue;
-      const v=amount(r.gross);hours[Math.floor(ms/3600000)]+=v;gross+=v;orders++;discount+=amount(r.discount);paid+=amount(r.paid);tip+=amount(r.tip);unknown||=r.discount_known===false;
+      const v=amount(r.gross);hours[Math.floor(ms/3600000)]+=v;gross+=v;if(r._recook14102){recooks++;recookGross+=v}else orders++;discount+=amount(r.discount);paid+=amount(r.paid);tip+=amount(r.tip);unknown||=r.discount_known===false;
     }
-    return {gross,orders,discount,paid,tip,unknown,hours,aov:orders?gross/orders:null,discountRate:rate(discount,gross)};
+    return {gross,orders,recooks,recookGross,discount,paid,tip,unknown,hours,aov:orders?(gross-recookGross)/orders:null,discountRate:rate(discount,gross-recookGross)};
   }
   function comparisons(current,d,history,limit,channel='all'){
     const s=summarize(current,d,limit,channel);
@@ -85,13 +85,13 @@
     const k=JSON.stringify([owner,d]),hit=cache.get(k);
     if(hit&&hit.expires>Date.now())return hit.promise;
     const promise=(async()=>{
-      const [raw,edits,w]=await Promise.all([
+      const [raw,edits,w,recooks]=await Promise.all([
         readPages(db,owner,'printer_orders_v14','channel,order_id,ordered_at,gross,discount,paid,tip,discount_known',['ordered_at','channel','order_id'],dates,signal),
         readPages(db,owner,'printer_adjustments_v16','id,channel,order_id,ordered_at,action,gross,discount,tip',['id'],dates,signal),
-        readWalkin(db,owner,dates,signal)]);
+        readWalkin(db,owner,dates,signal),root.ksRecook14102.read(db,owner,dates.slice().sort()[0],dates.slice().sort().at(-1))]);
       const by=new Map(dates.map(d=>[d,{observed:false,rows:[]}]));
-      for(const r of [...raw,...w]){const v=by.get(day(r.ordered_at));if(v)v.observed=true;}
-      for(const r of [...adjusted(raw,edits),...walkin(w)])by.get(day(r.ordered_at))?.rows.push(r);
+      for(const r of [...raw,...w,...recooks]){const v=by.get(day(r.ordered_at));if(v)v.observed=true;}
+      for(const r of [...adjusted(raw,edits),...walkin(w),...root.ksRecook14102.liveRows(recooks)])by.get(day(r.ordered_at))?.rows.push(r);
       return by;
     })();
     const entry={expires:Date.now()+3600000,promise};cache.set(k,entry);
@@ -203,7 +203,7 @@
     const discount=kpi(stats,'고객할인','배민·쿠팡이츠·요기요·땡겨요·배달특급의 확인된 고객 할인액 및 해당 상품매출 대비 할인율입니다. 포장과 네이버 제외. 전일은 하루 전체입니다. 미확인 할인은 포함되지 않으며 매장 부담액과 다를 수 있습니다.','discount');
     const dr=add(discount,'div','ks1491metric'),left=add(dr,'div',''),right=add(dr,'div','ks1491side');
     add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'(전일 '+money(df.discount)+')':'전일 —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'(전일 '+df.discountRate.toFixed(2)+'%)':'전일 —');
-    const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
+    const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(s.recooks)add(sub,'span','','재조리 '+s.recooks+'건 · 상품매출 '+money(s.recookGross)+' (고객 주문수 제외)');if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
     const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 플랫폼별 누적액은 같은 시각까지 비교합니다. 시간대 그래프의 전일 선은 하루 전체, 당일·전주 막대는 현재 시각까지 표시합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
     function legend(parent,vertical,hasWeek,hasPrev){
