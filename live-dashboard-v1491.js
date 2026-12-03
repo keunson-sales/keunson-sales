@@ -213,7 +213,7 @@
       hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),p=grouped(cc.prior?.hours,groups,limit),a=grouped(cc.week?.hours,groups,limit);
       const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 상품매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일, 전일, 정확히 7일 전 같은 요일을 같은 시각까지 비교합니다. 시간 묶음을 변경할 수 있습니다. 미수집 자료는 제외합니다.');
       legend(head,false,!!a,!!p);
-      const controls=add(hour,'div','ks1494groups'),sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>{groupMode=sel.value;hideTip();hourly();breakdowns();};
+      const controls=add(hour,'div','ks1494groups'),sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>changeGroup(sel.value);
       const maxValue=Math.max(1,...v.map(x=>x??0),...(p||[]).map(x=>x??0),...(a||[]).map(x=>x??0)),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
       const gr=add(hour,'div','ks1491graph'),axis=add(gr,'div','ks1491axis');for(let i=4;i>=0;i--)add(axis,'span','',max>=10000?(max*i/4/10000).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만':format(max*i/4));
       const plot=add(gr,'div','ks1491plot');plot.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';
@@ -228,7 +228,8 @@
       const labels=add(hour,'div','ks1491hours');labels.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';labels.dataset.group=groupMode;groups.forEach((g,i)=>{const b=add(labels,'button','',g.label);b.type='button';bindTip(b,msg(g,i));});
       if(!historyOK)add(hour,'p','ks1491muted','비교 자료 조회 실패 · 현재 매출만 표시');
     }
-    function breakdowns(){renderBreakdowns?.(rows,timeGroups(groupMode),walkKnown,groupLabel);}
+    function changeGroup(value){if(!groupModes.some(([k])=>k===value))return;groupMode=value;hideTip();hourly();breakdowns();}
+    function breakdowns(){renderBreakdowns?.(rows.filter(r=>{const t=stamp(r.ordered_at)-start(d);return t>=0&&t<limit;}),timeGroups(groupMode),walkKnown,groupLabel,bindTip,{mode:groupMode,modes:groupModes,onChange:changeGroup});}
     function platforms(){
       platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','플랫폼별 상품매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 전일과 전주는 같은 시각까지의 누적액입니다.');
       legend(head,true,!!c.week,!!c.prior);
