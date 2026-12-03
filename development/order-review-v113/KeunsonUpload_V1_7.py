@@ -109,10 +109,11 @@ def extract_items(raw,channel,gross):
 
 class MenuSync:
     def __init__(self,root):
-        self.root=root;self.files={};self.sent=set()
+        self.root=root;self.files={};self.sent=set();self.last_failures={};self.last_valid={};self.last_conflicts=set()
     def candidates(self,data):
         known={(r['channel'],r['order_id'],dt.datetime.fromisoformat(r['ordered_at']).replace(tzinfo=KST).isoformat()):r for r in data}
-        candidates={}; conflicts=set()
+        candidates={}; conflicts=set(); failures={}
+        self.last_failures={};self.last_valid={};self.last_conflicts=set()
         for folder,channel in [('Baemin','baemin'),('Coupang','coupang'),('Yogiyo','yogiyo'),('Ddangyo','ddangyo'),('Special','special'),('Naver','naver')]:
             for p in (self.root/'spool'/folder).glob('*.prn'):
                 try:
@@ -124,16 +125,25 @@ class MenuSync:
                         try:
                             raw=p.read_bytes();oid,when,gross=receipt_identity(raw,channel)
                             when=dt.datetime.fromisoformat(when).replace(tzinfo=KST).isoformat()
-                            value=((channel,oid,when),gross,extract_items(raw,channel,gross))
+                            try:items=extract_items(raw,channel,gross)
+                            except (ValueError,UnicodeError,IndexError):items=None
+                            value=((channel,oid,when),gross,items)
                         except (ValueError,UnicodeError,IndexError):pass
                         self.files[p]=(sig,value)
                     value=self.files[p][1]
                     if value is None:continue
                     key,gross,items=value
                     if key not in known or known[key]['gross']!=gross:continue
+                    if items is None:
+                        if key not in self.sent:failures[key]=(gross,'menu_failed')
+                        continue
                     if key in candidates and candidates[key]['items']!=items:conflicts.add(key)
                     candidates[key]={'channel':key[0],'order_id':key[1],'ordered_at':key[2],'gross':gross,'items':items}
                 except OSError:continue
+        for key,v in candidates.items():
+            if key in conflicts:failures[key]=(v['gross'],'duplicate_conflict')
+            else:failures.pop(key,None)
+        self.last_failures=failures;self.last_valid=candidates;self.last_conflicts=conflicts
         return [(k,v) for k,v in candidates.items() if k not in conflicts and k not in self.sent]
     def sync(self,data,token):
         pending=self.candidates(data)
@@ -214,7 +224,12 @@ def main():
             except Exception as e:
                 print('Menu sync failed:',type(e).__name__,'; sales upload unaffected',flush=True)
             try:
-                walkin_status=walkin_stage_tick(root,owner,token)
+                if review_runtime is None:review_runtime=ReviewRuntime(root,owner,request)
+                review_runtime.observer.begin_cycle()
+            except Exception as e:
+                print('Review setup failed:',type(e).__name__,'; sales upload unaffected',flush=True)
+            try:
+                walkin_status=walkin_stage_tick(root,owner,token,review_runtime=review_runtime)
                 if walkin_status.get('sent') or walkin_status.get('blocked') or walkin_status.get('review') or walkin_status.get('menu_pending'):
                     print('V1.13.0-dev walkin stage:',walkin_status,flush=True)
             except Exception as e:
@@ -224,6 +239,7 @@ def main():
                 if review_runtime is None:
                     review_runtime=ReviewRuntime(root,owner,request)
                 review_runtime.inspect(review_runtime.verifier(token,sent,parse_baemin,parse_coupang))
+                review_runtime.observer.delivery(menu.last_failures,menu.last_valid,menu.last_conflicts,sent,menu.sent,lambda key,value:review_runtime.verify_menu(token,key,value))
             except Exception as e:
                 print('Review inspection failed:',type(e).__name__,'; sales upload unaffected',flush=True)
             try:
@@ -622,11 +638,22 @@ def walkin_health(rows, reviews, today):
         if r.get('ordered_at'):group(r['ordered_at'][:10])['review_count']+=1
     return list(days.values())
 
-def walkin_stage_tick(root, owner, token, transport=None, health_transport=None):
+def walkin_stage_tick(root, owner, token, transport=None, health_transport=None, review_runtime=None):
     folder=root/'db'
     with closing(sqlite3.connect(folder/'easypos_stage_v110.sqlite',timeout=5)) as local:
-        _,pos=stage_pos(local,read_pos())
-        kiosk,reviews=stage_kiosk(local,read_kiosk())
+        def read_stage(channel,run):
+            try:result=run()
+            except Exception:
+                if review_runtime:
+                    try:review_runtime.observer.source_failed(channel)
+                    except Exception:pass
+                raise
+            if review_runtime:
+                try:review_runtime.observer.source_ok(channel)
+                except Exception:pass
+            return result
+        _,pos=read_stage('pos',lambda:stage_pos(local,read_pos()))
+        kiosk,reviews=read_stage('kiosk',lambda:stage_kiosk(local,read_kiosk()))
         pos=[json.loads(r[0]) for r in local.execute('SELECT payload FROM pos_stage')]
     legacy={'KIOSK:20261201:02:20261201121512020001:001','KIOSK:20261201:02:20261201133357020001:002','KIOSK:20261201:02:20261201183955020001:003','KIOSK:20261202:02:20261202141819020001:000','KIOSK:20261202:02:20261202155928020001:001','KIOSK:20261202:02:20261202204454020001:002','KIOSK:20261202:02:20261202204732020001:003'}
     unexpected=[e for e in reviews if e.get('event') not in legacy or e.get('reason')!='missing_receipt_or_amount']
@@ -646,7 +673,20 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None)
         transport=lambda batch:request('/rest/v1/rpc/ks_sync_walkin_v111',{'batch':batch},token)
         health_transport=lambda batch:request('/rest/v1/rpc/ks_report_walkin_v111',{'batch':batch},token)
     with closing(sqlite3.connect(folder/'walkin_ack_v110.sqlite',timeout=5)) as ack:
-        sent=WalkinSync(ack,owner).sync(candidates,transport)
+        syncer=WalkinSync(ack,owner)
+        try:sent=syncer.sync(candidates,transport)
+        finally:
+            if review_runtime:
+                try:
+                    def verified(row):
+                        payload=candidate(row)
+                        if not payload:return False
+                        sig=hashlib.sha256(canonical(payload).encode()).hexdigest()
+                        old=ack.execute('SELECT fingerprint,ordered_at FROM walkin_ack WHERE owner=? AND oid=?',(owner,row['oid'])).fetchone()
+                        return old==(sig,payload['ordered_at'])
+                    review_runtime.observer.walkin(unexpected,candidates,verified)
+                except Exception as e:
+                    print('Walkin review failed:',type(e).__name__,'; financial sync unaffected',flush=True)
     if health_transport:
         health=walkin_health(candidates,unexpected,dt.datetime.now(KST).date().isoformat())
         for i in range(0,len(health),62):health_transport(health[i:i+62])
@@ -845,6 +885,7 @@ from pathlib import Path
 
 
 
+
 class ReviewRuntime:
     def __init__(self, root, owner, request_fn, clock=time.monotonic):
         if not owner:
@@ -856,6 +897,8 @@ class ReviewRuntime:
         try:
             self.store = ReviewStore(self.db)
             self.bridge = IncrementalCaptureReviews(root,self.store)
+            self.observer = ReviewObserver(self.store)
+            self.verify_budget = 0
         except Exception:
             self.db.close()
             raise
@@ -868,10 +911,9 @@ class ReviewRuntime:
         Only a previously rejected receipt that now parses and has a local upload ACK
         qualifies. Never close a review based solely on a successful HTTP status.
         """
-        budget = 2
+        self.verify_budget = 2
         def verify(channel,digest,filename):
-            nonlocal budget
-            if budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
+            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
                 return False
             try:
                 with (self.root/'spool'/SOURCES[channel][1]/filename).open('rb') as f:
@@ -890,7 +932,7 @@ class ReviewRuntime:
                 params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+channel,order_id='eq.'+oid,ordered_at='eq.'+ordered,select=','.join(expected),limit=2))
             except (OSError,ValueError,TypeError,IndexError,AttributeError):
                 return False
-            budget-=1
+            self.verify_budget-=1
             try:
                 actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
                 return isinstance(actual,list) and len(actual)==1 and all(k in actual[0] and actual[0][k]==v for k,v in expected.items())
@@ -898,6 +940,19 @@ class ReviewRuntime:
                 self.recovery_retry_at=self.clock()+3600
                 return False
         return verify
+
+    def verify_menu(self, token, key, expected):
+        if self.verify_budget<=0 or self.clock()<self.recovery_retry_at:
+            return False
+        channel,oid,ordered=key
+        params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+channel,order_id='eq.'+oid,ordered_at='eq.'+ordered,select='gross,items',limit=2))
+        self.verify_budget-=1
+        try:
+            actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
+            return isinstance(actual,list) and len(actual)==1 and actual[0].get('gross')==expected['gross'] and actual[0].get('items')==expected['items']
+        except Exception:
+            self.recovery_retry_at=self.clock()+3600
+            return False
 
     def flush(self, token):
         if self.clock() < self.retry_at:
@@ -910,6 +965,104 @@ class ReviewRuntime:
 
     def close(self):
         self.db.close()
+
+
+"""Observe validated financial/menu results without adding a source DB query."""
+import json, re
+from datetime import datetime
+
+
+DELIVERY_REVIEW_CHANNELS=CHANNELS-{'pos','kiosk'}
+
+def safe_order_id(value):
+    return value if isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9:-]{1,80}',value) else None
+
+def safe_review_time(value):
+    try:
+        if isinstance(value,str) and datetime.fromisoformat(value).tzinfo is not None:return value
+    except ValueError:pass
+    return None
+
+def review_amount(value):
+    return value if type(value) is int and value>=0 else None
+
+class ReviewObserver:
+    def __init__(self,store):
+        self.store=store;self.active={};self.left=50
+        for key,body in store.db.execute('SELECT key,payload FROM review_outbox'):
+            p=json.loads(body)
+            if p['status']=='open' and (p['channel'] in ('pos','kiosk') or p['kind']=='menu'):
+                self.active[key]={k:v for k,v in p.items() if k!='status'}
+
+    def begin_cycle(self):self.left=50
+
+    def put(self,channel,identity,kind,reason,impact,amount=None,order_id=None,ordered_at=None):
+        key=stable_key(channel,identity,kind)
+        p=dict(channel=channel,kind=kind,reason=reason,impact=impact,amount=review_amount(amount),order_id=safe_order_id(order_id),ordered_at=safe_review_time(ordered_at))
+        if self.active.get(key)==p:return key
+        if self.left<=0:return key
+        self.store.observe(identity=identity,**p);self.active[key]=p;self.left-=1
+        return key
+
+    def close(self,key):
+        if key in self.active and self.left>0:
+            self.store.resolve(key,verified=True);del self.active[key];self.left-=1
+
+    def source_failed(self,channel):
+        self.put(channel,'local-walkin-source','capture','capture_failed','unknown')
+
+    def source_ok(self,channel):
+        self.close(stable_key(channel,'local-walkin-source','capture'))
+
+    def delivery(self,failures,valid,conflicts,sale_acks,menu_acks,verify):
+        for key,(gross,reason) in failures.items():
+            channel,oid,stamp=key
+            if channel not in DELIVERY_REVIEW_CHANNELS or stamp[:10]<'2026-12-01':continue
+            self.put(channel,json.dumps([oid,stamp],separators=(',',':')),'menu',reason,'included' if key in sale_acks else 'unknown',gross,oid,stamp)
+        for k,p in list(self.active.items()):
+            if p['kind']!='menu' or p['channel'] not in DELIVERY_REVIEW_CHANNELS:continue
+            key=(p['channel'],p['order_id'],p['ordered_at'])
+            if self.left>0 and key not in failures and key not in conflicts and key in valid and key in menu_acks and verify(key,valid[key]):self.close(k)
+
+    def walkin(self,unexpected,candidates,verified):
+        # Same order/refund group can contain several events. Choose a deterministic
+        # representative so a repeated snapshot does not create changing revisions.
+        issues={};blocked=set();checks=0;by_oid={r['oid']:r for r in candidates}
+        for r in unexpected:
+            ch=r.get('source');oid=r.get('oid');identity=oid or r.get('event')
+            if ch not in ('pos','kiosk') or not isinstance(identity,str) or not identity:continue
+            if oid:blocked.add(oid)
+            reason=str(r.get('reason') or r.get('state') or '')
+            if reason in ('unresolved_refund','return_review'):kind,code='cancel','unresolved_refund'
+            elif reason=='transaction_type_unverified':kind,code='cancel','unknown_cancel'
+            elif reason=='duplicate_or_missing_sale':kind,code='duplicate','duplicate_conflict'
+            elif reason=='receipt_decode':kind,code='money','encoding'
+            elif reason=='not_printed':kind,code='capture','capture_failed'
+            elif reason=='missing_receipt_or_amount':kind,code='money','unknown_amount' if not r.get('amount_present') else 'parse_failed'
+            elif r.get('source')=='pos' and type(r.get('sale')) is int and type(r.get('card')) is int and type(r.get('cash')) is int and r['card']+r['cash']!=r['sale']:kind,code='money','amount_mismatch'
+            else:kind,code='money','parse_failed'
+            amount=review_amount(r.get('sale',r.get('amount'))) if kind in ('cancel','duplicate') else None
+            entry=(ch,identity,kind,code,'unknown',amount,oid,r.get('ordered_at'))
+            k=stable_key(ch,identity,kind);old=issues.get(k)
+            priority=lambda x:(x[5] is None,str(x[7] or ''),x[3],x[5] or 0)
+            if old is None or priority(entry)<priority(old):issues[k]=entry
+        for oid,r in by_oid.items():
+            if r.get('state')!='active' or r.get('items') or oid in blocked:continue
+            ch=r['source'];k=stable_key(ch,oid,'menu');old=self.active.get(k)
+            amt=review_amount(r.get('sale'));stamp=r.get('ordered_at')
+            # For an unchanged acknowledged menu-only issue no local ACK reread is needed.
+            already=old and old['impact']=='included' and old['amount']==amt and old['ordered_at']==stamp
+            included=bool(already)
+            if not included and checks<50 and self.left>0:
+                checks+=1;included=verified(r)
+            issues[k]=(ch,oid,'menu','menu_failed','included' if included else 'unknown',amt,oid,stamp)
+        for k,entry in issues.items():self.put(*entry)
+        for k,p in list(self.active.items()):
+            if self.left<=0:break
+            if p['channel'] not in ('pos','kiosk') or k in issues:continue
+            oid=p['order_id'];r=by_oid.get(oid)
+            if not r or oid in blocked or (p['kind']=='menu' and r.get('state')=='active' and not r.get('items')):continue
+            if verified(r):self.close(k)
 
 if __name__=='__main__':
     try:main()
