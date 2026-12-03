@@ -1717,14 +1717,14 @@ function forecastCards40(data,today,f,last){
  const hasSales=f.rows.some(x=>x.date<=yesterday&&data.dayMap.get(x.date)?.saleCount>0);
  const moneyVal=v=>Number.isFinite(v)?Math.round(v).toLocaleString("ko-KR")+"원":"—";
  const pct=v=>Number.isFinite(v)?v.toFixed(1)+"%":"—";
- const actualNet=hasSales&&data.extraReady?actual.homeDifference:null,actualMargin=hasSales&&data.extraReady?actual.homeMargin:null;
+ const actualNet=hasSales&&data.extraReady?actual.homeDifference:null,actualMargin=hasSales&&data.extraReady?actual.homeMargin:null,previousMargin=data.previousMargin?.();
  const predLabel=f.ai?"AI 예상":"자체 예상";
  const card=(name,val,pred,show,extra="")=>'<div class="home-stat"><small>'+name+'</small><strong>'+val+'</strong><div class="forecast-sub40">'+(show?predLabel+' <b>'+pred+'</b>':'&nbsp;')+'</div>'+extra+'</div>';
  return '<div class="home-stats">'+[
  card("실제 오늘 매출",moneyVal(current&&data.dayMap.get(today)?.saleCount>0?r?.actual:null),moneyVal(r?.revenue),current&&f.hasFuture),
  card(current?"월 누적 매출 (전일 기준)":"월 누적 매출",moneyVal(hasSales?actual.homeSales:null),moneyVal(total),f.hasFuture),
  card(current?"잠정손익 (전일 기준)":"잠정손익",moneyVal(actualNet),moneyVal(f.net),f.hasFuture),
- card(current?"잠정손익률 (전일 기준)":"잠정손익률",pct(actualMargin),pct(f.net!==null&&total>0?f.net/total*100:null),f.hasFuture,Number.isFinite(actualMargin)&&Number.isFinite(data.previousMargin?.())?'<div class="forecast-sub40">전월 전체 <b>'+pct(data.previousMargin())+'</b> · '+((actualMargin-data.previousMargin())>=0?"+":"")+(actualMargin-data.previousMargin()).toFixed(1)+'%p</div>':"")
+ card(current?"잠정손익률 (전일 기준)":"잠정손익률",pct(actualMargin),pct(f.net!==null&&total>0?f.net/total*100:null),f.hasFuture,Number.isFinite(actualMargin)&&Number.isFinite(previousMargin)?'<div class="forecast-sub40">전월 전체 <b>'+pct(previousMargin)+'</b> · '+((actualMargin-previousMargin)>=0?"+":"")+(actualMargin-previousMargin).toFixed(1)+'%p</div>':"")
  ].join("")+"</div>";
 }
 const esc40=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -3048,4 +3048,8 @@ more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-controls',d.
 #app #plTables .ks1494timeLabel{background:transparent!important;border:0!important;color:var(--ks-text,#17243b)!important;padding:2px 4px!important;min-height:28px!important;box-shadow:none!important;white-space:nowrap}
 @media(max-width:760px){#app #homeCalendar .cal-day .cal-date{flex-basis:18px!important;height:18px!important;min-height:18px!important;line-height:18px!important}#app #homeCalendar .cal-day .cal-weather,#app #homeCalendar .cal-day .cal-week-spacer{display:none!important}#app #homeCalendar .cal-day :is(.cal-money,.cal-profit){min-height:15px!important;line-height:15px!important}#app .ks1493nav button{font-size:12px!important;padding-inline:3px!important}#app .ks1493nav button:first-child{flex:1.5 1 0!important}}
 html.force-mobile-cal #app #homeCalendar .cal-day .cal-weather,html.force-mobile-cal #app #homeCalendar .cal-day .cal-week-spacer{display:none!important}
+
+@media(max-width:760px){#app #homeCalendar .cal-day.cal-week-total{flex-direction:row!important;flex-wrap:wrap!important;justify-content:space-between!important;align-items:center!important;gap:4px 9px!important;grid-column:1/-1!important;min-height:0!important}#app #homeCalendar .cal-day.cal-week-total .cal-date{flex:1 0 100%!important;height:auto!important;min-height:0!important;margin:0!important;text-align:left!important}}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total{flex-direction:row!important;flex-wrap:wrap!important;justify-content:space-between!important;align-items:center!important;gap:4px 9px!important;grid-column:1/-1!important;min-height:0!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total .cal-date{flex:1 0 100%!important;height:auto!important;min-height:0!important;margin:0!important;text-align:left!important}
 </style></body></html>
