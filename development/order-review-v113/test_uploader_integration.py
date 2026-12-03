@@ -104,7 +104,35 @@ class UploaderTests(unittest.TestCase):
             m=load('new','KeunsonUpload_V1_7.py');root=Path(d);(root/'db').mkdir();runtime=m.ReviewRuntime(root,'owner',lambda *a,**k:None)
             try:
                 m.read_pos=lambda:(_ for _ in ()).throw(OSError('mock unavailable'))
-                with self.assertRaises(OSError):m.walkin_stage_tick(root,'owner','token',lambda b:[],None,runtime)
+                m.read_kiosk=lambda:[];m.read_pos_menus=lambda:[]
+                result=m.walkin_stage_tick(root,'owner','token',lambda b:[],None,runtime)
+                self.assertTrue(result['blocked']);self.assertEqual(result['failed_sources'],['pos'])
                 self.assertEqual(runtime.store.pending()[0]['channel'],'pos');self.assertEqual(runtime.store.pending()[0]['kind'],'capture')
+            finally:runtime.close()
+    def test_partial_snapshot_preserves_healthy_kiosk_and_skips_health(self):
+        with tempfile.TemporaryDirectory() as d:
+            m=load('new','KeunsonUpload_V1_7.py');root=Path(d);(root/'db').mkdir();runtime=m.ReviewRuntime(root,'owner',lambda *a,**k:None)
+            try:
+                m.read_pos=lambda:(_ for _ in ()).throw(OSError('mock unavailable'))
+                m.read_pos_menus=lambda: self.fail('unavailable source queried again')
+                m.read_kiosk=lambda:[dict(sale_date='20261203',pos_no='02',create_datetime='20261203043133020001',order_no='000',print_flag='Y',order_print='영수증번호 000001\n2026-12-03 04:31:33\n총합계 9,900\n')]
+                sent=[];health=[]
+                def transport(batch):sent.extend(batch);return [{'order_id':x['order_id'],'fingerprint':x['fingerprint']} for x in batch]
+                result=m.walkin_stage_tick(root,'owner','token',transport,lambda b:health.extend(b),runtime)
+                self.assertEqual(result['failed_sources'],['pos']);self.assertEqual(result['sent'],1);self.assertEqual(sent[0]['sale'],9900);self.assertEqual(health,[])
+                runtime.observer.begin_cycle();m.read_pos=lambda:[];m.read_pos_menus=lambda:[]
+                result=m.walkin_stage_tick(root,'owner','token',transport,lambda b:health.extend(b),runtime)
+                self.assertFalse(result['blocked']);self.assertEqual(result['sent'],0);self.assertTrue(health)
+            finally:runtime.close()
+    def test_partial_snapshot_preserves_healthy_pos_and_skips_health(self):
+        with tempfile.TemporaryDirectory() as d:
+            m=load('new','KeunsonUpload_V1_7.py');root=Path(d);(root/'db').mkdir();runtime=m.ReviewRuntime(root,'owner',lambda *a,**k:None)
+            try:
+                m.read_pos=lambda:[dict(sale_date='20261201',pos_no='01',bill_no='000001',system_datetime='20261202040318',sale_flag='Y',cancel_flag='N',sale_amt=19900,card_amt=10000,cash_amt=9900,total_dc_amt=0,total_amt=19900,slip_cnt=2,org_sale_no=None)]
+                m.read_pos_menus=lambda:[];m.read_kiosk=lambda:(_ for _ in ()).throw(OSError('mock unavailable'))
+                sent=[];health=[]
+                def transport(batch):sent.extend(batch);return [{'order_id':x['order_id'],'fingerprint':x['fingerprint']} for x in batch]
+                result=m.walkin_stage_tick(root,'owner','token',transport,lambda b:health.extend(b),runtime)
+                self.assertEqual(result['failed_sources'],['kiosk']);self.assertEqual(result['sent'],1);self.assertEqual(sent[0]['sale'],19900);self.assertEqual(health,[])
             finally:runtime.close()
 if __name__=='__main__':unittest.main()

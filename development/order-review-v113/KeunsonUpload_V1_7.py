@@ -640,6 +640,7 @@ def walkin_health(rows, reviews, today):
 
 def walkin_stage_tick(root, owner, token, transport=None, health_transport=None, review_runtime=None):
     folder=root/'db'
+    failed_sources=set()
     with closing(sqlite3.connect(folder/'easypos_stage_v110.sqlite',timeout=5)) as local:
         def read_stage(channel,run):
             try:result=run()
@@ -647,14 +648,17 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None,
                 if review_runtime:
                     try:review_runtime.observer.source_failed(channel)
                     except Exception:pass
-                raise
+                failed_sources.add(channel)
+                return None
             if review_runtime:
                 try:review_runtime.observer.source_ok(channel)
                 except Exception:pass
             return result
-        _,pos=read_stage('pos',lambda:stage_pos(local,read_pos()))
-        kiosk,reviews=read_stage('kiosk',lambda:stage_kiosk(local,read_kiosk()))
-        pos=[json.loads(r[0]) for r in local.execute('SELECT payload FROM pos_stage')]
+        pos_result=read_stage('pos',lambda:stage_pos(local,read_pos()))
+        kiosk_result=read_stage('kiosk',lambda:stage_kiosk(local,read_kiosk()))
+        # Do not upload stale staged orders from an unavailable source.
+        pos=[json.loads(r[0]) for r in local.execute('SELECT payload FROM pos_stage')] if pos_result is not None else []
+        kiosk,reviews=kiosk_result if kiosk_result is not None else ([],[])
     legacy={'KIOSK:20261201:02:20261201121512020001:001','KIOSK:20261201:02:20261201133357020001:002','KIOSK:20261201:02:20261201183955020001:003','KIOSK:20261202:02:20261202141819020001:000','KIOSK:20261202:02:20261202155928020001:001','KIOSK:20261202:02:20261202204454020001:002','KIOSK:20261202:02:20261202204732020001:003'}
     unexpected=[e for e in reviews if e.get('event') not in legacy or e.get('reason')!='missing_receipt_or_amount']
     for r in pos:
@@ -664,7 +668,7 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None,
     bad=[r for r in pos+kiosk if r['state'] in ('active','cancelled') and r not in candidates]
     unexpected.extend(bad)
     try:
-        menus=pos_menu_groups(read_pos_menus())
+        menus=pos_menu_groups(read_pos_menus()) if pos_result is not None else {}
         for r in candidates:
             if r['source']=='pos' and r['oid'] in menus:r['items']=menus[r['oid']]
     except Exception as e:
@@ -687,13 +691,14 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None,
                     review_runtime.observer.walkin(unexpected,candidates,verified)
                 except Exception as e:
                     print('Walkin review failed:',type(e).__name__,'; financial sync unaffected',flush=True)
-    if health_transport:
+    # A partial snapshot must not overwrite whole-day completeness or totals.
+    if health_transport and not failed_sources:
         health=walkin_health(candidates,unexpected,dt.datetime.now(KST).date().isoformat())
         for i in range(0,len(health),62):health_transport(health[i:i+62])
     from collections import Counter
     review_reasons=Counter(str(r.get('reason') or r.get('state') or 'unknown') for r in unexpected)
     menu_pending=sum(1 for r in candidates if not r.get('items'))
-    return {'blocked':False,'review':len(unexpected),'sent':sent,'legacy_review':len(reviews),'candidates':len(candidates),'menu_pending':menu_pending,'review_reasons':dict(review_reasons)}
+    return {'blocked':bool(failed_sources),'failed_sources':sorted(failed_sources),'review':len(unexpected),'sent':sent,'legacy_review':len(reviews),'candidates':len(candidates),'menu_pending':menu_pending,'review_reasons':dict(review_reasons)}
 
 # V1.13.0-dev embedded review modules (staging; not a release).
 """Offline review outbox prototype; never modifies sales or capture databases."""
