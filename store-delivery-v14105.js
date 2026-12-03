@@ -1,0 +1,101 @@
+/* V14.105 — on-demand merchant delivery analysis; read only. */
+(function install(root){
+'use strict';
+const names={baemin:'배민',coupang:'쿠팡이츠',yogiyo:'요기요',ddangyo:'땡겨요',special:'배달특급'};
+const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
+const shift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+86400000*n).toISOString().slice(0,10);
+const start=d=>new Date(d+'T00:00:00+09:00').toISOString();
+const day=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
+const key=r=>JSON.stringify([r.channel,r.order_id,Date.parse(r.ordered_at)]);
+const money=n=>n==null?'미확인':Math.round(n).toLocaleString('ko-KR')+'원';
+function classify(r){
+ if(!Object.hasOwn(names,r.channel))return 'other';
+ const k=String(r.kind??'').replace(/\s/g,'');
+ if(/포장|픽업|pickup|takeout/i.test(k))return 'pickup';
+ if(r.channel==='special')return 'store';
+ if(r.channel==='coupang')return 'platform';
+ if(/가게배달|매장배달|store_delivery/i.test(k))return 'store';
+ if(/배민배달|요기배달|플랫폼배달|한집배달|알뜰배달|platform_delivery/i.test(k))return 'platform';
+ return 'unknown';
+}
+function summarize(raw,edits){
+ const latest=new Map(edits.map(r=>[key(r),r])),seen=new Set(),by={},days={};
+ const fresh=()=>({count:0,fee:0,missing:0,unknown:0,platform:0,pickup:0,gross:0,paid:0,paidMissing:0});
+ const total=fresh();
+ for(const r of raw){
+   if(!Object.hasOwn(names,r.channel)||seen.has(key(r)))continue;
+   seen.add(key(r));const x=latest.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;
+   const v=x&&x.action!=='restore'?{...r,gross:x.gross,discount:x.discount,tip:x.tip,paid:Number(x.gross)-Number(x.discount),discount_known:true}:r;
+   const c=classify(v),p=by[r.channel]??(by[r.channel]=fresh()),q=days[day(r.ordered_at)]??(days[day(r.ordered_at)]=fresh());
+   for(const a of [total,p,q]){
+     if(c==='store'){a.count++;a.gross+=Number(v.gross)||0;if(v.tip==null||v.tip===''||!Number.isFinite(Number(v.tip))||Number(v.tip)<0)a.missing++;else a.fee+=Number(v.tip);if(v.paid==null||v.tip==null||v.discount_known===false||!Number.isFinite(Number(v.paid))||!Number.isFinite(Number(v.tip))||Number(v.paid)<0||Number(v.tip)<0)a.paidMissing++;else a.paid+=Number(v.paid)+Number(v.tip);}
+     else if(c==='unknown')a.unknown++;else if(c==='platform')a.platform++;else if(c==='pickup')a.pickup++;
+   }
+ }
+ return {total,by,days};
+}
+function costFor(items,snaps,from,to){
+ if(from.slice(0,7)!==to.slice(0,7))return {value:null,reason:'비용은 같은 달 안에서 조회해야 합니다.'};
+ const candidates=items.filter(i=>/배달\s*대행/.test(i.name??''));
+ if(!candidates.length)return {value:null,reason:'운영비에 배달대행 항목이 없습니다.'};
+ if(candidates.some(i=>i.cost_type!=='cumulative'))return {value:null,reason:'배달대행 비용이 누적 실적비로 등록되어야 합니다.'};
+ let value=0;
+ for(const i of candidates){
+   const end=snaps.find(x=>x.cost_key===i.cost_key&&x.as_of_date===to);
+   const prior=from.endsWith('-01')?{cumulative_amount:0}:snaps.find(x=>x.cost_key===i.cost_key&&x.as_of_date===shift(from,-1));
+   if(end?.cumulative_amount==null||prior?.cumulative_amount==null||!Number.isFinite(Number(end.cumulative_amount))||!Number.isFinite(Number(prior.cumulative_amount))||Number(prior.cumulative_amount)<0||Number(end.cumulative_amount)<Number(prior.cumulative_amount))return {value:null,reason:'동일 기간 시작·마감 누적 실적비가 필요합니다. 운영비에서 입력한 실제 비용만 사용합니다.'};
+   value+=Number(end.cumulative_amount)-Number(prior.cumulative_amount);
+ }
+ return {value,reason:'운영비의 동일 기간 누적 실적비 차액'};
+}
+root.ksStoreDelivery14105={classify,summarize,costFor};
+if(typeof document==='undefined')return;
+const node=(tag,t)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;return x};
+const button=(t,fn)=>{const b=node('button',t);b.type='button';b.className='secondary';b.onclick=fn;return b};
+let dialog=null;
+const cache=new Map();
+async function pages(db,table,cols,owner,from,to,signal,order){
+ const out=[];
+ for(let offset=0;offset<15000;offset+=500){
+  let q=db.from(table).select(cols).eq('owner_id',owner).gte('ordered_at',start(from)).lt('ordered_at',start(shift(to,1)));
+  for(const k of order)q=q.order(k);
+  const r=await q.range(offset,offset+499).abortSignal(signal);if(r.error)throw Error(r.error.message);out.push(...r.data);if(r.data.length<500)return out;
+ }
+ throw Error('조회 한도 초과 · 기간을 줄여 주세요.');
+}
+async function loadCosts(db,owner,from,to,signal){
+ const a=await db.from('operating_cost_items').select('cost_key,name,cost_type').eq('user_id',owner).abortSignal(signal);if(a.error)throw Error(a.error.message);
+ const items=a.data.filter(i=>/배달\s*대행/.test(i.name??''));
+ if(!items.length||items.some(i=>i.cost_type!=='cumulative')||from.slice(0,7)!==to.slice(0,7))return costFor(items,[],from,to);
+ const dates=from.endsWith('-01')?[to]:[shift(from,-1),to];
+ const b=await db.from('operating_cost_snapshots').select('cost_key,as_of_date,cumulative_amount').eq('user_id',owner).in('cost_key',items.map(i=>i.cost_key)).in('as_of_date',dates).abortSignal(signal);
+ if(b.error)throw Error(b.error.message);return costFor(items,b.data,from,to);
+}
+function show(mode){
+ if(dialog?.open)return;let seq=0,ctrl=null;
+ const d=node('dialog');dialog=d;d.style.cssText='width:min(94vw,720px);max-height:88dvh;overflow:auto;border:1px solid #dbe4ef;border-radius:16px;padding:16px;box-sizing:border-box';
+ const head=node('div');head.className='flex between';head.append(node('h3','가게배달 · 배달비 관리'),button('닫기',()=>d.close()));d.append(head);
+ const from=node('input'),to=node('input');for(const x of [from,to]){x.type='date';x.min='2026-12-01';x.max=today();x.style.cssText='width:100%;min-width:0;font-size:16px'}
+ const selected=document.getElementById('plDate')?.value||today();from.value=to.value=selected;
+ const fields=node('div');fields.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px';for(const [label,x] of [['시작일',from],['종료일',to]]){const l=node('label',label);l.append(x);fields.append(l)}d.append(fields);
+ const toolbar=node('div');toolbar.className='flex';toolbar.style.margin='12px 0';const set=(a,b)=>{from.value=a;to.value=b;void refresh(false)};
+ toolbar.append(button('오늘',()=>set(today(),today())),button('어제',()=>set(shift(today(),-1),shift(today(),-1))),button('이번 달',()=>set(today().slice(0,7)+'-01',today())),button('지난달',()=>{const last=shift(today().slice(0,7)+'-01',-1);set(last.slice(0,7)+'-01',last)}),button('조회',()=>refresh(true)));d.append(toolbar);
+ const status=node('p');status.className='hint';status.setAttribute('role','status');const body=node('div');d.append(status,body);
+ const note=node('p','배달대행 비용은 기존 운영비에서 읽기만 합니다. 전화배달·재조리 및 수집되지 않은 주문은 이 플랫폼 분석에서 제외됩니다. 배달비는 상품매출·정산 손익에 자동 가산하지 않습니다.');note.className='hint';d.append(note);
+ function table(title,headers,rows){body.append(node('h4',title));const w=node('div');w.className='scroll';const t=node('table');const h=t.createTHead().insertRow();for(const v of headers)h.append(node('th',v));const b=t.createTBody();for(const r of rows){const tr=b.insertRow();for(const v of r)tr.append(node('td',String(v)))}w.append(t);body.append(w)}
+ function paint(data){body.replaceChildren();const {total:a,by,days}=data.stats,c=data.cost;const complete=!a.missing&&!a.unknown&&a.count>0;const net=complete&&c.value!=null?c.value-a.fee:null;
+ const grid=node('div');grid.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';for(const [k,v] of [['가게배달 주문',a.count+'건'],['확인된 고객 배달비',money(a.fee)],['배달대행 실제 비용',money(c.value)],['비용 − 확인된 고객 배달비',money(net)],['건당 고객 배달비',complete?money(a.fee/a.count):'미확인'],['유형 미확인 주문',a.unknown+'건']]){const card=node('div');card.className='home-stat';card.append(node('small',k),node('strong',v));grid.append(card)}body.append(grid);
+ const p=node('p',c.reason+' · 비용에는 전화배달 등 다른 대행 이용료가 포함될 수 있어 플랫폼별 순부담으로 확정하지 않습니다. '+(a.missing?'배달비 미확인 '+a.missing+'건. ':'')+(a.unknown?'유형 미확인 주문은 가게배달로 추정하지 않습니다. ':''));p.className='hint';body.append(p);
+ table('플랫폼별 가게배달',['플랫폼','건수','상품매출','고객 배달비','총 고객결제 추정','유형 미확인'],Object.entries(names).map(([k,v])=>{const s=by[k]||{count:0,gross:0,fee:0,missing:0,unknown:0,paid:0,paidMissing:0};return [v,s.count,money(s.gross),money(s.fee)+(s.missing?' + 미확인':''),s.paidMissing?'미확인':money(s.paid),s.unknown]}));
+ table('일별 배달비',['날짜','가게배달','확인 배달비','배달비 미확인','유형 미확인'],Object.entries(days).sort().map(([k,s])=>[k,s.count+'건',money(s.fee),s.missing,s.unknown]));
+ }
+ async function refresh(force){const a=from.value,b=to.value;const n=++seq;ctrl?.abort();body.replaceChildren();if(!a||!b||a<'2026-12-01'||b>today()||a>b||Date.parse(b)-Date.parse(a)>30*86400000){status.textContent='2026-12-01 이후 최대 31일 범위로 선택하세요.';return}ctrl=new AbortController();const signal=ctrl.signal;const timer=setTimeout(()=>ctrl.abort(),30000);status.textContent='배달비 자료 조회 중…';try{const db=root.__ksRealtimeClient;if(!db)throw Error('서버 연결 준비 중');const auth=await db.auth.getSession();const owner=auth.data?.session?.user?.id;if(auth.error||!owner)throw Error('로그인 필요');const k=JSON.stringify([owner,a,b]),hit=cache.get(k);let data=hit?.expires>Date.now()&&!force?hit.data:null;
+ if(!data){const [raw,edits,cost]=await Promise.all([pages(db,'printer_orders_v14','channel,order_id,ordered_at,kind,gross,discount,paid,tip,discount_known',owner,a,b,signal,['ordered_at','channel','order_id']),pages(db,'printer_adjustments_v16','id,channel,order_id,ordered_at,action,gross,discount,tip',owner,a,b,signal,['id']),loadCosts(db,owner,a,b,signal).catch(()=>({value:null,reason:'운영비 조회 실패'}))]);data={stats:summarize(raw,edits),cost};if(signal.aborted)return;cache.set(k,{data,expires:Date.now()+300000});while(cache.size>4)cache.delete(cache.keys().next().value)}
+ if(n!==seq||!d.open||signal.aborted)return;paint(data);status.textContent=a+' ~ '+b+' · 수집된 주문 기준 (미수집 주문 미포함)';
+ }catch(e){if(n===seq&&d.open)status.textContent='조회 실패: '+(signal.aborted?'응답 시간 초과':e.message);}finally{clearTimeout(timer)}}
+ d.addEventListener('close',()=>{seq++;ctrl?.abort();d.remove();if(dialog===d)dialog=null});document.body.append(d);d.showModal();
+ if(mode==='month'){const m=document.getElementById('opMonth')?.value||today().slice(0,7);from.value=m+'-01';to.value=m===today().slice(0,7)?today():shift(shift(m+'-01',32).slice(0,7)+'-01',-1);if(to.value.slice(0,7)!==m)to.value=shift(new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),1)).toISOString().slice(0,10),-1);}
+ void refresh(false);
+}
+for(const [id,mode] of [['ksStoreDeliveryOpen14105','day'],['ksStoreDeliveryOp14105','month']])document.getElementById(id)?.addEventListener('click',()=>show(mode));
+})(window);
