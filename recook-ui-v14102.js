@@ -5,7 +5,7 @@
  const field=(t,input)=>{const l=node('label',t);l.append(input);return l};
  const dialog=(title)=>{const d=node('dialog');d.className='fin-dialog';d.style.cssText='width:min(94vw,600px);max-height:85dvh;overflow:auto';d.append(node('h3',title));document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();return d};
  const page=e('ksCompPage60');if(!page)return;
- const section=node('section');section.id='ksRecookSection14102';section.style.marginTop='24px';const title=node('h3','재조리 관리'),hint=node('p','상품매출은 원래 판매가 · 실제 보상금은 입금일 추가 정산 · 고객 주문건수는 중복 집계하지 않음');hint.className='hint';
+ const section=node('section');section.id='ksRecookSection14102';section.style.marginTop='24px';const title=node('h3','재조리 관리'),hint=node('p','상품매출은 원래 판매가 · 실제 보상금은 입금일 추가 정산 · 보상 대상 재조리는 매출 주문수에 포함 · 실제 고객 주문수와 분리');hint.className='hint';
  const status=node('p','조회 대기'),wrap=node('div');wrap.className='ks-comp-table';const table=node('table'),head=table.createTHead().insertRow();for(const t of ['재조리일','플랫폼','주문번호','부담','상품매출','실제 보상금','상태','사유','관리'])head.append(node('th',t));const body=table.createTBody();wrap.append(table);
  let rows=[],limit=50,seq=0,busy=false;
  const more=button('50건 더 보기',()=>{limit+=50;draw()});more.hidden=true;
