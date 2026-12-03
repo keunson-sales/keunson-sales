@@ -21,14 +21,24 @@ drop policy if exists review_history_own_v113 on public.order_review_history_v11
 create policy review_history_own_v113 on public.order_review_history_v113 for select to authenticated using(owner_id=auth.uid());
 create or replace function public.ks_sync_order_reviews_v113(batch jsonb)
 returns table(review_key text,revision integer) language plpgsql security definer set search_path=pg_catalog,public as $$
-declare x record; u uuid:=auth.uid();
+declare x record; entry jsonb; u uuid:=auth.uid();
 begin
  if u is null then raise exception 'login required'; end if;
  if jsonb_typeof(batch) is distinct from 'array' or jsonb_array_length(batch)>50 then raise exception 'invalid batch'; end if;
- for x in select * from jsonb_to_recordset(batch) as t(review_key text,revision integer,channel text,kind text,reason text,impact text,amount bigint,order_id text,ordered_at timestamptz,status text,first_seen timestamptz,last_changed timestamptz) loop
- -- Reject revision reuse with different contents; only exact stored content is acknowledged.
- -- Each row is isolated so a conflict cannot roll back unrelated valid records.
+ for entry in select value from jsonb_array_elements(batch) loop
+ -- Parse each row inside its own exception block; malformed records cannot block valid ones.
  begin
+  select * into x from jsonb_to_record(entry) as t(review_key text,revision integer,channel text,kind text,reason text,impact text,amount bigint,order_id text,ordered_at timestamptz,status text,first_seen timestamptz,last_changed timestamptz);
+  -- A restored local checkpoint can resend an older revision. ACK only identical history,
+  -- never replace a newer current row or acknowledge a different payload.
+  if exists (select 1 from public.order_review_history_v113 h where h.owner_id=u and h.review_key=x.review_key and h.revision=x.revision) then
+   if exists (select 1 from public.order_review_history_v113 h where h.owner_id=u and h.review_key=x.review_key and h.revision=x.revision
+     and row(h.channel,h.kind,h.reason,h.impact,h.amount,h.order_id,h.ordered_at,h.status,h.first_seen,h.last_changed)
+         is not distinct from row(x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)) then
+    return query select x.review_key,x.revision;
+   end if;
+   continue;
+  end if;
   if x.first_seen>x.last_changed then raise exception 'invalid review chronology' using errcode='P0004'; end if;
   insert into public.order_review_v113 as r values(u,x.review_key,x.revision,x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)
   on conflict on constraint order_review_v113_pkey do update set revision=excluded.revision,reason=excluded.reason,impact=excluded.impact,amount=excluded.amount,order_id=excluded.order_id,ordered_at=excluded.ordered_at,status=excluded.status,last_changed=excluded.last_changed
@@ -45,7 +55,7 @@ begin
    raise exception 'review history conflict' using errcode='P0004';
   end if;
   return query select x.review_key,x.revision;
- exception when assert_failure or check_violation or not_null_violation then
+ exception when assert_failure or check_violation or not_null_violation or data_exception then
   continue;
  end;
  end loop;
