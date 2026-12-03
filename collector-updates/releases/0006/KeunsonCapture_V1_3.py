@@ -1,0 +1,232 @@
+import socketserver, threading, sqlite3, pathlib, datetime, uuid, os, hashlib, time
+ROOT=None; CHANNELS=['Baemin','Coupang','Yogiyo','Ddangyo','Special','Naver']
+def index():
+    with sqlite3.connect(ROOT/'db'/'capture.sqlite',timeout=30) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS jobs (path TEXT PRIMARY KEY, channel TEXT, sha256 TEXT, bytes INTEGER)')
+        for c in CHANNELS:
+            for p in (ROOT/'spool'/c).glob('*.prn'):
+                if db.execute('SELECT 1 FROM jobs WHERE path=?',(str(p),)).fetchone():continue
+                b=p.read_bytes(); db.execute('INSERT OR IGNORE INTO jobs VALUES (?,?,?,?)',(str(p),c,hashlib.sha256(b).hexdigest(),len(b)))
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        c=self.server.channel; p=ROOT/'spool'/c/(datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'-'+uuid.uuid4().hex+'.part')
+        self.request.settimeout(60)
+        try:
+            with p.open('xb') as f:
+                while True:
+                    b=self.request.recv(65536)
+                    if not b: break
+                    f.write(b); f.flush(); os.fsync(f.fileno())
+            if p.stat().st_size: p.rename(p.with_suffix('.prn'))
+            else: p.unlink()
+        except Exception as e:
+            with (ROOT/'logs'/'errors.log').open('a',encoding='utf8') as f: f.write(f'{datetime.datetime.now()} {c} {type(e).__name__}\n')
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address=True; daemon_threads=True
+
+import argparse, csv, datetime as dt, hashlib, pathlib, re, sqlite3, time
+
+def baemin_receipt_fields(raw):
+    s=raw.decode('cp949',errors='strict').replace('\r','')
+    lines=[' '.join(x.split()) for x in s.split('\n')]
+    compact=[''.join(x.split()) for x in lines]
+    if not any('[고객용]' in x for x in compact): raise ValueError('not_customer_receipt')
+    def field(label, required=True):
+        hits=[x[len(label):].lstrip(':') for x in compact if x.startswith(label)]
+        if not hits and not required:return None
+        if len(hits)!=1:raise ValueError('missing_or_ambiguous_'+label)
+        return hits[0]
+    def amount(label, required=True, gross=False):
+        x=field(label,required)
+        if x is None:return None
+        if gross:
+            original=next(x for x in lines if ''.join(x.split()).startswith(label))
+            m=re.search(r'(?<!\d)(\d{1,3}(?:,\d{3})+|\d+)\s*원?$',original)
+            if m:x=m.group(1)
+        if not re.fullmatch(r'-?\d[\d,]*',x):raise ValueError('invalid_'+label)
+        return int(x.replace(',',''))
+    ids=[re.fullmatch(r'주문번호:([A-Z0-9]{8,25})',x) for x in compact]
+    ids=[m.group(1) for m in ids if m]
+    dates=[x for x in compact if re.fullmatch(r'20\d\d-\d\d-\d\d\d\d:\d\d:\d\d',x)]
+    if len(ids)!=1 or len(dates)!=1:raise ValueError('identity_or_date')
+    date=dt.datetime.strptime(dates[0],'%Y-%m-%d%H:%M:%S').isoformat(sep=' ')
+    gross=amount('주문금액',gross=True); total=amount('총결제금액'); discount=abs(amount('할인금액',False) or 0)
+    kind=next((x for x in compact if x.endswith('주문전표')), '')
+    # Do not infer merchant delivery solely from the arithmetic difference.
+    store_delivery=bool(re.fullmatch(r'가게배달(?:주문전표)?',kind) or any(x in ('가게배달','가게배달주문전표','배달유형:가게배달','배달방식:가게배달') for x in compact))
+    # Exact fee labels only; never interpret a delivery-discount line as a fee.
+    def exact_fee(label):
+        hits=[m.group(1) for x in compact if (m:=re.fullmatch(re.escape(label)+r':?(-?\d[\d,]*)원?',x))]
+        if len(hits)>1:raise ValueError('ambiguous_delivery_fee')
+        return int(hits[0].replace(',','')) if hits else None
+    tip=exact_fee('배달팁'); fee=exact_fee('배달비') if store_delivery else None
+    if store_delivery and tip is not None and fee is not None and tip!=fee:raise ValueError('ambiguous_delivery_fee')
+    delivery_fee=tip if tip is not None else fee
+    region=None
+    for i,x in enumerate(compact[:-1]):
+        if x=='배달주소:':
+            v=compact[i+1]
+            if re.fullmatch(r'[가-힣0-9]{1,15}동',v):region=v
+    return dict(order_id=ids[0],ordered_at=date,kind=kind,gross=gross,discount=discount,total=total,delivery_fee=delivery_fee,store_delivery=store_delivery,region=region)
+
+def parse(raw):
+    x=baemin_receipt_fields(raw)
+    gross,discount,total,tip=x['gross'],x['discount'],x['total'],x['delivery_fee']
+    paid=gross-discount
+    if gross<=0 or paid<0 or total<0 or (tip is not None and tip<0):raise ValueError('amount_mismatch')
+    if total!=paid:
+        if not (x['store_delivery'] and tip is not None and tip>0 and total==paid+tip):raise ValueError('amount_mismatch')
+    if not x['kind']:raise ValueError('missing_receipt_type')
+    return (x['order_id'],x['ordered_at'],x['kind'],gross,discount,paid,tip,x['region'])
+
+def scan_baemin(root,db):
+    for p in sorted((root/'spool'/'Baemin').glob('*.prn')):
+        raw=p.read_bytes(); h=hashlib.sha256(raw).hexdigest()
+        if db.execute('SELECT 1 FROM processed WHERE hash=?',(h,)).fetchone():continue
+        try:
+            row=parse(raw)
+            old=db.execute('SELECT order_id,ordered_at,kind,gross,discount,paid,tip,region FROM orders WHERE order_id=?',(row[0],)).fetchone()
+            if old is None:
+                db.execute('INSERT INTO orders VALUES (?,?,?,?,?,?,?,?)',row); status='saved'
+            else:status='duplicate' if old==row else 'conflict_review'
+        except (ValueError,UnicodeError) as e:status='review:'+str(e) if isinstance(e,ValueError) and not isinstance(e,UnicodeError) else 'review:encoding'
+        db.execute('INSERT INTO processed VALUES (?,?,?)',(h,p.name,status)); db.commit()
+        print(p.name,status,flush=True)
+
+
+def recover_baemin_amounts(root,db,limit=20):
+    # Only retry formerly held amount mismatches from the live-sales period.
+    # Keep all prior successful orders intact. One attempt per receipt/version.
+    db.execute('CREATE TABLE IF NOT EXISTS amount_recovery_v114 (hash TEXT PRIMARY KEY)')
+    pending=db.execute("SELECT p.hash,p.filename FROM processed p LEFT JOIN amount_recovery_v114 a ON a.hash=p.hash WHERE p.status='review:amount_mismatch' AND p.filename>='20261201' AND a.hash IS NULL ORDER BY p.filename LIMIT ?",(limit,)).fetchall()
+    for h,filename in pending:
+        if not re.fullmatch(r'\d{8}-[A-Za-z0-9_-]+\.prn',filename):continue
+        p=root/'spool'/'Baemin'/filename
+        try:
+            raw=p.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=h:continue
+        except OSError:continue
+        # A read error or hash mismatch remains visible and can be retried.
+        try:
+            row=parse(raw)
+        except (ValueError,UnicodeError):
+            with db:db.execute('INSERT OR IGNORE INTO amount_recovery_v114 VALUES (?)',(h,))
+            continue
+        with db:
+            old=db.execute('SELECT order_id,ordered_at,kind,gross,discount,paid,tip,region FROM orders WHERE order_id=?',(row[0],)).fetchone()
+            if old is None:
+                db.execute('INSERT INTO orders VALUES (?,?,?,?,?,?,?,?)',row);status='saved'
+            elif old==row:status='duplicate'
+            else:status='conflict_review'
+            # Keep the old held record on a conflict; do not create a second review key.
+            if status in ('saved','duplicate'):
+                db.execute("UPDATE processed SET status=? WHERE hash=? AND status='review:amount_mismatch'",(status,h))
+            db.execute('INSERT OR IGNORE INTO amount_recovery_v114 VALUES (?)',(h,))
+        print('Amount recovery:',filename,status,flush=True)
+
+def parse_coupang(raw):
+    s=raw.decode('cp949','strict')
+    if 'coupang eats' not in s or '[고객용]' not in s: raise ValueError('not_customer_receipt')
+    if '테스트' in s: raise ValueError('test_receipt')
+    s=re.sub(r'\x1b[!a].|\x1d!.|\x1b[@i]', '',s)
+    lines=[x.strip() for x in s.splitlines()]
+    def one(pattern,optional=False):
+        hits=[m.group(1) for x in lines if (m:=re.fullmatch(pattern,x))]
+        if not hits and optional:return None
+        if len(hits)!=1:raise ValueError('missing_or_ambiguous_field')
+        return hits[0]
+    def amount(label,optional=False):
+        v=one(re.escape(label)+r'\s+(-?\d[\d,]*)',optional)
+        return None if v is None else int(v.replace(',',''))
+    # V1.3.1: pickup customer receipts print the ID within a header.
+    oid=one(r'([A-Z0-9]{6})',True)
+    pickup_id=one(r'쿠팡이츠\s+\d+\s*\(([A-Z0-9]{6})\)',True)
+    if oid and pickup_id and oid!=pickup_id:raise ValueError('ambiguous_order_id')
+    oid=oid or pickup_id
+    if not oid:raise ValueError('missing_or_ambiguous_field')
+    date=one(r'거래일시:\s*(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d)')
+    dt.datetime.strptime(date,'%Y-%m-%d %H:%M:%S')
+    gross=amount('주문금액'); base=amount('배달비',bool(pickup_id)); discount=amount('할인금액',True); dd=amount('배달비할인',True); total=amount('총결제금액')
+    if base is None:
+        # Only the observed alternate header may omit the delivery charge.
+        # A delivery-related field or address means manual review is safer.
+        if dd is not None or any(re.match(r'^(?:배달비|배달주소|배달료|배달팁)',x) for x in lines):raise ValueError('missing_delivery_fee')
+        base=0
+    discount=0 if discount is None else -discount; dd=0 if dd is None else -dd
+    paid=gross-discount; tip=base-dd
+    if gross<=0 or min(discount,dd,paid,tip,base,total)<0 or paid+tip!=total:raise ValueError('amount_mismatch')
+    return oid,date,gross,discount,paid,base,dd,tip,total,None
+
+def scan_coupang(root,db):
+    for p in sorted((root/'spool'/'Coupang').glob('*.prn')):
+        try:
+            if time.time()-p.stat().st_mtime<3:continue
+            raw=p.read_bytes()
+        except OSError:continue
+        h=hashlib.sha256(raw).hexdigest()
+        prior=db.execute('SELECT status FROM processed WHERE hash=?',(h,)).fetchone()
+        if prior:
+            # Revisit only previously rejected, newly supported customer receipts.
+            # Do not reopen successful records or unrelated historical failures.
+            if prior[0]!='review:missing_or_ambiguous_field' or p.name[:8]<'20261201':continue
+            try:
+                t=raw.decode('cp949','strict')
+                if '[고객용]' not in t or not re.search(r'쿠팡이츠\s+\d+\s*\([A-Z0-9]{6}\)',t):continue
+                if '재출력' in t or '재발행' in t:continue
+                parsed=parse_coupang(raw)
+                captured=dt.datetime.strptime(p.name[:15],'%Y%m%d-%H%M%S')
+                ordered=dt.datetime.fromisoformat(parsed[1])
+                if not -60<=(captured-ordered).total_seconds()<=300:continue
+            except (ValueError,UnicodeError):continue
+        try:
+            row=parse_coupang(raw)
+            old=db.execute('SELECT * FROM orders WHERE order_id=? AND ordered_at=?',row[:2]).fetchone()
+            if old is None:db.execute('INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?)',row);status='saved'
+            else:status='duplicate' if old==row else 'conflict_review'
+        except UnicodeError:status='review:encoding'
+        except ValueError as e:status='review:'+str(e)
+        if prior:db.execute('UPDATE processed SET status=? WHERE hash=?',(status,h))
+        else:db.execute('INSERT INTO processed VALUES (?,?,?)',(h,p.name,status))
+        db.commit();print(p.name,status,flush=True)
+
+
+def export(db, prefix, version):
+    for table in ('orders','processed'):
+        cur=db.execute('SELECT * FROM '+table)
+        target=ROOT/f'{prefix}_{table}_{version}.csv'; tmp=target.with_suffix('.tmp')
+        try:
+            with tmp.open('w',encoding='utf-8-sig',newline='') as f:
+                w=csv.writer(f); w.writerow([x[0] for x in cur.description]); w.writerows(cur)
+            tmp.replace(target)
+        except PermissionError: print('Close CSV in Excel to refresh',flush=True)
+
+def main():
+    global ROOT
+    a=argparse.ArgumentParser(); a.add_argument('--root',default=r'C:\KeunsonCapture'); a.add_argument('--once',action='store_true',help='Offline validation: no TCP listeners'); args=a.parse_args()
+    ROOT=pathlib.Path(args.root)
+    for folder in ['spool','logs','db']+[f'spool/{c}' for c in CHANNELS]: (ROOT/folder).mkdir(parents=True,exist_ok=True)
+    servers=[]
+    try:
+        if not args.once:
+            for i,c in enumerate(CHANNELS):
+                s=Server(('127.0.0.1',19101+i),Handler); s.channel=c; servers.append(s)
+            for s in servers: threading.Thread(target=s.serve_forever,daemon=True).start()
+        with sqlite3.connect(ROOT/'db'/'sales_v11.sqlite',timeout=30) as b, sqlite3.connect(ROOT/'db'/'coupang_sales_v12.sqlite',timeout=30) as c:
+            b.execute('CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,ordered_at TEXT,kind TEXT,gross INTEGER,discount INTEGER,paid INTEGER,tip INTEGER,region TEXT)')
+            c.execute('CREATE TABLE IF NOT EXISTS orders(order_id TEXT,ordered_at TEXT,gross INTEGER,discount INTEGER,paid INTEGER,delivery_base INTEGER,delivery_discount INTEGER,tip INTEGER,total INTEGER,region TEXT,PRIMARY KEY(order_id,ordered_at))')
+            for db in (b,c):
+                db.execute('CREATE TABLE IF NOT EXISTS processed(hash TEXT PRIMARY KEY,filename TEXT,status TEXT)'); db.commit()
+            print('V1.3.2 (merchant delivery amount validation) '+('offline validation' if args.once else 'Capture ready: 19101-19106')+'; local only',flush=True)
+            while True:
+                try:
+                    index(); scan_baemin(ROOT,b); recover_baemin_amounts(ROOT,b); scan_coupang(ROOT,c); export(b,'baemin','v11'); export(c,'coupang','v12')
+                    if args.once:
+                        print('Baemin:',b.execute('SELECT count(*) FROM orders').fetchone()[0],'Coupang:',c.execute('SELECT count(*) FROM orders').fetchone()[0]); break
+                except (OSError,sqlite3.Error) as e:
+                    if args.once: raise
+                    print('Retry:',type(e).__name__,flush=True)
+                time.sleep(5)
+    except KeyboardInterrupt: pass
+    finally:
+        for s in servers: s.server_close()
+if __name__=='__main__':main()
