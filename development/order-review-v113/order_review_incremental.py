@@ -10,6 +10,7 @@ import time
 from order_review_core import ReviewStore, stable_key
 
 SOURCES = {'baemin': ('sales_v11.sqlite', 'Baemin'), 'coupang': ('coupang_sales_v12.sqlite', 'Coupang')}
+EXTRA_SOURCES = {'yogiyo':'Yogiyo','ddangyo':'Ddangyo','special':'Special','naver':'Naver'}
 CUTOFF = '20261201'
 
 def valid_filename(name):
@@ -42,7 +43,8 @@ class IncrementalCaptureReviews:
             channel TEXT NOT NULL, digest TEXT NOT NULL, filename TEXT NOT NULL,
             kind TEXT NOT NULL, next_check REAL NOT NULL,
             PRIMARY KEY(channel,digest,kind));
-            CREATE INDEX IF NOT EXISTS review_capture_due ON review_capture_watch(channel,next_check);''')
+            CREATE INDEX IF NOT EXISTS review_capture_due ON review_capture_watch(channel,next_check);
+            CREATE TABLE IF NOT EXISTS review_extra_seen (channel TEXT PRIMARY KEY);''')
         self.db.commit()
 
     def _record(self, channel, digest, filename, status):
@@ -108,5 +110,55 @@ class IncrementalCaptureReviews:
             self.store.observe(channel,'local-processed-db','capture','capture_failed','unknown')
             return {'available':False,'scanned':0,'watched':0}
 
+    def inspect_extra(self, verify_recovery=None):
+        """One shared read-only cursor for the four verified extra-platform DB streams."""
+        path = self.root / 'db' / 'extra_v17.sqlite'
+        prior = self.db.execute("SELECT row_cursor,file_id FROM review_capture_cursor WHERE channel='extra'").fetchone()
+        seen = {r[0] for r in self.db.execute('SELECT channel FROM review_extra_seen')}
+        stats = {ch:{'available':False,'scanned':0,'watched':0} for ch in EXTRA_SOURCES}
+        if not path.is_file():
+            for ch in seen:self.store.observe(ch,'local-extra-db','capture','capture_failed','unknown')
+            return stats
+        try:
+            st = path.stat(); file_id = f'{st.st_dev}:{st.st_ino}'
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as src:
+                high = src.execute('SELECT coalesce(max(rowid),0) FROM processed').fetchone()[0]
+                if prior and prior[1]==file_id and prior[0]<=high:cursor=prior[0]
+                else:
+                    first=src.execute('SELECT min(rowid) FROM processed WHERE filename>=?',(CUTOFF,)).fetchone()[0]
+                    cursor=high if first is None else first-1
+                new=src.execute('SELECT rowid,channel,hash,filename,status FROM processed WHERE rowid>? ORDER BY rowid LIMIT ?', (cursor,min(self.row_limit,50))).fetchall()
+                for rowid,ch,digest,filename,status in new:
+                    if ch in EXTRA_SOURCES:
+                        seen.add(ch);stats[ch]['scanned']+=1
+                        if valid_filename(filename) and filename[:8]>=CUTOFF and isinstance(digest,str) and re.fullmatch(r'[0-9a-f]{64}',digest):
+                            if status not in ('saved','excluded_history_or_reprint'):
+                                kind='duplicate' if status=='duplicate_or_conflict' else 'money'
+                                reason='duplicate_conflict' if kind=='duplicate' else 'parse_failed'
+                                self.store.observe(ch,digest,kind,reason,'unknown' if kind=='duplicate' else 'held')
+                                with self.db:self.db.execute('INSERT OR IGNORE INTO review_capture_watch VALUES(?,?,?,?,?)',(ch,digest,filename,kind,self.clock()+900))
+                    cursor=rowid
+                with self.db:
+                    self.db.executemany('INSERT OR IGNORE INTO review_extra_seen VALUES(?)',((ch,) for ch in seen))
+                    self.db.execute('INSERT INTO review_capture_cursor VALUES(?,?,?) ON CONFLICT(channel) DO UPDATE SET row_cursor=excluded.row_cursor,file_id=excluded.file_id',('extra',cursor,file_id))
+                watches=self.db.execute("SELECT channel,digest,filename,kind FROM review_capture_watch WHERE channel IN ('yogiyo','ddangyo','special','naver') AND next_check<=? ORDER BY next_check,digest LIMIT ?",(self.clock(),self.watch_limit)).fetchall()
+                for ch,digest,filename,kind in watches:
+                    stats[ch]['watched']+=1
+                    current=src.execute('SELECT status FROM processed WHERE channel=? AND hash=?',(ch,digest)).fetchone()
+                    if current and current[0] in ('saved','duplicate_or_conflict') and verify_recovery and verify_recovery(ch,digest,filename) is True:
+                        self.store.resolve(stable_key(ch,digest,kind),verified=True)
+                        with self.db:self.db.execute('DELETE FROM review_capture_watch WHERE channel=? AND digest=? AND kind=?',(ch,digest,kind))
+                    else:
+                        with self.db:self.db.execute('UPDATE review_capture_watch SET next_check=? WHERE channel=? AND digest=? AND kind=?',(self.clock()+900,ch,digest,kind))
+            for ch in seen:
+                stats[ch]['available']=True
+                self.store.resolve(stable_key(ch,'local-extra-db','capture'),verified=True)
+            return stats
+        except (OSError,sqlite3.Error,ValueError):
+            for ch in seen:self.store.observe(ch,'local-extra-db','capture','capture_failed','unknown')
+            return stats
+
     def tick(self, verify_recovery=None):
-        return {ch:self.inspect(ch,verify_recovery) for ch in SOURCES}
+        results={ch:self.inspect(ch,verify_recovery) for ch in SOURCES}
+        results.update(self.inspect_extra(verify_recovery))
+        return results

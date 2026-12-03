@@ -6,7 +6,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from order_review_core import ReviewStore
-from order_review_incremental import IncrementalCaptureReviews, SOURCES, valid_filename
+from order_review_incremental import IncrementalCaptureReviews, SOURCES, EXTRA_SOURCES, valid_filename
 from order_review_observer import ReviewObserver
 
 class ReviewRuntime:
@@ -29,26 +29,31 @@ class ReviewRuntime:
     def inspect(self, verify_recovery=None):
         return self.bridge.tick(verify_recovery)
 
-    def verifier(self, token, sent, parse_baemin, parse_coupang):
+    def verifier(self, token, sent, parse_baemin, parse_coupang, parse_extra=None):
         """At most two exact-order server checks per ordinary upload cycle.
         Only a previously rejected receipt that now parses and has a local upload ACK
         qualifies. Never close a review based solely on a successful HTTP status.
         """
         self.verify_budget = 2
         def verify(channel,digest,filename):
-            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
+            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or (channel not in SOURCES and (channel not in EXTRA_SOURCES or parse_extra is None)) or not valid_filename(filename):
                 return False
             try:
-                with (self.root/'spool'/SOURCES[channel][1]/filename).open('rb') as f:
+                folder=SOURCES[channel][1] if channel in SOURCES else EXTRA_SOURCES[channel]
+                with (self.root/'spool'/folder/filename).open('rb') as f:
                     raw=f.read(65537)
                 if len(raw)>65536 or hashlib.sha256(raw).hexdigest()!=digest:
                     return False
                 if channel=='baemin':
                     oid,stamp,_,gross,discount,paid,tip,_=parse_baemin(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,tip=tip)
-                else:
+                elif channel=='coupang':
                     oid,stamp,gross,discount,paid,base,dd,tip,total,_=parse_coupang(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,delivery_base=base,delivery_discount=dd,tip=tip,total=total)
+                else:
+                    row,_=parse_extra(raw,channel)
+                    oid,stamp=row['order_id'],row['ordered_at']
+                    expected={k:row[k] for k in ('gross','discount','paid','tip','delivery_base','delivery_discount','total','discount_known')}
                 ordered=datetime.fromisoformat(stamp).replace(tzinfo=timezone(timedelta(hours=9))).isoformat()
                 if (channel,oid,ordered) not in sent:
                     return False

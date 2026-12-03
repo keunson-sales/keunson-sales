@@ -178,7 +178,7 @@ def main():
     email=input('Supabase login email: ').strip(); password=getpass.getpass('Password (hidden): ')
     session=None; owner=None; store=None; sent=set(); menu=MenuSync(root); expiry=0; failures=0; menu_retry={}
     review_runtime=None
-    print('V1.13.0-dev staging uploader + persistent ack + auth recovery; V1.3 must stay running',flush=True)
+    print('V1.13.0-dev2 staging uploader + persistent ack + auth recovery; V1.3 must stay running',flush=True)
     def install_session(s):
         nonlocal session,owner,store,sent,expiry
         uid=s['user']['id'] if s.get('user') else owner
@@ -231,14 +231,14 @@ def main():
             try:
                 walkin_status=walkin_stage_tick(root,owner,token,review_runtime=review_runtime)
                 if walkin_status.get('sent') or walkin_status.get('blocked') or walkin_status.get('review') or walkin_status.get('menu_pending'):
-                    print('V1.13.0-dev walkin stage:',walkin_status,flush=True)
+                    print('V1.13.0-dev2 walkin stage:',walkin_status,flush=True)
             except Exception as e:
                 print('Walkin stage failed:',type(e).__name__,'; delivery upload unaffected',flush=True)
             # Review work follows financial uploads; no independent timer.
             try:
                 if review_runtime is None:
                     review_runtime=ReviewRuntime(root,owner,request)
-                review_runtime.inspect(review_runtime.verifier(token,sent,parse_baemin,parse_coupang))
+                review_runtime.inspect(review_runtime.verifier(token,sent,parse_baemin,parse_coupang,parse_extra))
                 review_runtime.observer.delivery(menu.last_failures,menu.last_valid,menu.last_conflicts,sent,menu.sent,lambda key,value:review_runtime.verify_menu(token,key,value))
             except Exception as e:
                 print('Review inspection failed:',type(e).__name__,'; sales upload unaffected',flush=True)
@@ -700,7 +700,7 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None,
     menu_pending=sum(1 for r in candidates if not r.get('items'))
     return {'blocked':bool(failed_sources),'failed_sources':sorted(failed_sources),'review':len(unexpected),'sent':sent,'legacy_review':len(reviews),'candidates':len(candidates),'menu_pending':menu_pending,'review_reasons':dict(review_reasons)}
 
-# V1.13.0-dev embedded review modules (staging; not a release).
+# V1.13.0-dev2 embedded review modules (staging; not a release).
 """Offline review outbox prototype; never modifies sales or capture databases."""
 import hashlib, json, re, sqlite3
 from datetime import datetime, timezone
@@ -778,6 +778,7 @@ import time
 
 
 SOURCES = {'baemin': ('sales_v11.sqlite', 'Baemin'), 'coupang': ('coupang_sales_v12.sqlite', 'Coupang')}
+EXTRA_SOURCES = {'yogiyo':'Yogiyo','ddangyo':'Ddangyo','special':'Special','naver':'Naver'}
 CUTOFF = '20261201'
 
 def valid_filename(name):
@@ -810,7 +811,8 @@ class IncrementalCaptureReviews:
             channel TEXT NOT NULL, digest TEXT NOT NULL, filename TEXT NOT NULL,
             kind TEXT NOT NULL, next_check REAL NOT NULL,
             PRIMARY KEY(channel,digest,kind));
-            CREATE INDEX IF NOT EXISTS review_capture_due ON review_capture_watch(channel,next_check);''')
+            CREATE INDEX IF NOT EXISTS review_capture_due ON review_capture_watch(channel,next_check);
+            CREATE TABLE IF NOT EXISTS review_extra_seen (channel TEXT PRIMARY KEY);''')
         self.db.commit()
 
     def _record(self, channel, digest, filename, status):
@@ -876,8 +878,58 @@ class IncrementalCaptureReviews:
             self.store.observe(channel,'local-processed-db','capture','capture_failed','unknown')
             return {'available':False,'scanned':0,'watched':0}
 
+    def inspect_extra(self, verify_recovery=None):
+        """One shared read-only cursor for the four verified extra-platform DB streams."""
+        path = self.root / 'db' / 'extra_v17.sqlite'
+        prior = self.db.execute("SELECT row_cursor,file_id FROM review_capture_cursor WHERE channel='extra'").fetchone()
+        seen = {r[0] for r in self.db.execute('SELECT channel FROM review_extra_seen')}
+        stats = {ch:{'available':False,'scanned':0,'watched':0} for ch in EXTRA_SOURCES}
+        if not path.is_file():
+            for ch in seen:self.store.observe(ch,'local-extra-db','capture','capture_failed','unknown')
+            return stats
+        try:
+            st = path.stat(); file_id = f'{st.st_dev}:{st.st_ino}'
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as src:
+                high = src.execute('SELECT coalesce(max(rowid),0) FROM processed').fetchone()[0]
+                if prior and prior[1]==file_id and prior[0]<=high:cursor=prior[0]
+                else:
+                    first=src.execute('SELECT min(rowid) FROM processed WHERE filename>=?',(CUTOFF,)).fetchone()[0]
+                    cursor=high if first is None else first-1
+                new=src.execute('SELECT rowid,channel,hash,filename,status FROM processed WHERE rowid>? ORDER BY rowid LIMIT ?', (cursor,min(self.row_limit,50))).fetchall()
+                for rowid,ch,digest,filename,status in new:
+                    if ch in EXTRA_SOURCES:
+                        seen.add(ch);stats[ch]['scanned']+=1
+                        if valid_filename(filename) and filename[:8]>=CUTOFF and isinstance(digest,str) and re.fullmatch(r'[0-9a-f]{64}',digest):
+                            if status not in ('saved','excluded_history_or_reprint'):
+                                kind='duplicate' if status=='duplicate_or_conflict' else 'money'
+                                reason='duplicate_conflict' if kind=='duplicate' else 'parse_failed'
+                                self.store.observe(ch,digest,kind,reason,'unknown' if kind=='duplicate' else 'held')
+                                with self.db:self.db.execute('INSERT OR IGNORE INTO review_capture_watch VALUES(?,?,?,?,?)',(ch,digest,filename,kind,self.clock()+900))
+                    cursor=rowid
+                with self.db:
+                    self.db.executemany('INSERT OR IGNORE INTO review_extra_seen VALUES(?)',((ch,) for ch in seen))
+                    self.db.execute('INSERT INTO review_capture_cursor VALUES(?,?,?) ON CONFLICT(channel) DO UPDATE SET row_cursor=excluded.row_cursor,file_id=excluded.file_id',('extra',cursor,file_id))
+                watches=self.db.execute("SELECT channel,digest,filename,kind FROM review_capture_watch WHERE channel IN ('yogiyo','ddangyo','special','naver') AND next_check<=? ORDER BY next_check,digest LIMIT ?",(self.clock(),self.watch_limit)).fetchall()
+                for ch,digest,filename,kind in watches:
+                    stats[ch]['watched']+=1
+                    current=src.execute('SELECT status FROM processed WHERE channel=? AND hash=?',(ch,digest)).fetchone()
+                    if current and current[0] in ('saved','duplicate_or_conflict') and verify_recovery and verify_recovery(ch,digest,filename) is True:
+                        self.store.resolve(stable_key(ch,digest,kind),verified=True)
+                        with self.db:self.db.execute('DELETE FROM review_capture_watch WHERE channel=? AND digest=? AND kind=?',(ch,digest,kind))
+                    else:
+                        with self.db:self.db.execute('UPDATE review_capture_watch SET next_check=? WHERE channel=? AND digest=? AND kind=?',(self.clock()+900,ch,digest,kind))
+            for ch in seen:
+                stats[ch]['available']=True
+                self.store.resolve(stable_key(ch,'local-extra-db','capture'),verified=True)
+            return stats
+        except (OSError,sqlite3.Error,ValueError):
+            for ch in seen:self.store.observe(ch,'local-extra-db','capture','capture_failed','unknown')
+            return stats
+
     def tick(self, verify_recovery=None):
-        return {ch:self.inspect(ch,verify_recovery) for ch in SOURCES}
+        results={ch:self.inspect(ch,verify_recovery) for ch in SOURCES}
+        results.update(self.inspect_extra(verify_recovery))
+        return results
 
 
 """Staged uploader hook. No independent threads, timers, or sales writes."""
@@ -911,26 +963,31 @@ class ReviewRuntime:
     def inspect(self, verify_recovery=None):
         return self.bridge.tick(verify_recovery)
 
-    def verifier(self, token, sent, parse_baemin, parse_coupang):
+    def verifier(self, token, sent, parse_baemin, parse_coupang, parse_extra=None):
         """At most two exact-order server checks per ordinary upload cycle.
         Only a previously rejected receipt that now parses and has a local upload ACK
         qualifies. Never close a review based solely on a successful HTTP status.
         """
         self.verify_budget = 2
         def verify(channel,digest,filename):
-            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
+            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or (channel not in SOURCES and (channel not in EXTRA_SOURCES or parse_extra is None)) or not valid_filename(filename):
                 return False
             try:
-                with (self.root/'spool'/SOURCES[channel][1]/filename).open('rb') as f:
+                folder=SOURCES[channel][1] if channel in SOURCES else EXTRA_SOURCES[channel]
+                with (self.root/'spool'/folder/filename).open('rb') as f:
                     raw=f.read(65537)
                 if len(raw)>65536 or hashlib.sha256(raw).hexdigest()!=digest:
                     return False
                 if channel=='baemin':
                     oid,stamp,_,gross,discount,paid,tip,_=parse_baemin(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,tip=tip)
-                else:
+                elif channel=='coupang':
                     oid,stamp,gross,discount,paid,base,dd,tip,total,_=parse_coupang(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,delivery_base=base,delivery_discount=dd,tip=tip,total=total)
+                else:
+                    row,_=parse_extra(raw,channel)
+                    oid,stamp=row['order_id'],row['ordered_at']
+                    expected={k:row[k] for k in ('gross','discount','paid','tip','delivery_base','delivery_discount','total','discount_known')}
                 ordered=datetime.fromisoformat(stamp).replace(tzinfo=timezone(timedelta(hours=9))).isoformat()
                 if (channel,oid,ordered) not in sent:
                     return False
