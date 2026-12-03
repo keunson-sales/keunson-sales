@@ -1,4 +1,4 @@
-/* KEUNSON V14.94 — dashboard module; read-only, no independent polling. */
+/* KEUNSON V14.97 — dashboard module; read-only, no independent polling. */
 (function install(root){
   'use strict';
   const CHANNELS=[['baemin','배민','배민','#18a6a2'],['coupang','쿠팡이츠','CE','#d85a30'],['yogiyo','요기요','요기','#e93866'],['ddangyo','땡겨요','땡','#e97d23'],['special','배달특급','특급','#385fc8'],['naver','네이버','N','#0ba953'],['walkin','포장주문','포장','#64748b']];
@@ -205,19 +205,19 @@
     add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'(전일 '+money(df.discount)+')':'전일 —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'(전일 '+df.discountRate.toFixed(2)+'%)':'전일 —');
     const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 상품매출 '+money(s.paid)+(s.unknown?' · 잠정':''));add(sub,'span','','고객 배달비 '+money(s.tip));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
-    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 오늘 조회 시 세 기준 모두 현재 시각까지 집계하며, 진행 중인 구간은 같은 시각까지 비교합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
+    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 플랫폼별 누적액은 같은 시각까지 비교합니다. 시간대 그래프의 전일 선은 하루 전체, 당일·전주 막대는 현재 시각까지 표시합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
     function legend(parent,vertical,hasWeek,hasPrev){
-      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','당일',true],['avg','전주',hasWeek],[vertical?'vertical':'prev','전일',hasPrev]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
+      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','당일',true],['avg','전주',hasWeek],[vertical?'vertical':'prev',vertical?'전일':'전일(종일)',hasPrev]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
     }
     function hourly(){
-      hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),p=grouped(cc.prior?.hours,groups,limit),a=grouped(cc.week?.hours,groups,limit);
-      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 상품매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일, 전일, 정확히 7일 전 같은 요일을 같은 시각까지 비교합니다. 시간 묶음을 변경할 수 있습니다. 미수집 자료는 제외합니다.');
+      hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),p=grouped(cc.full?.hours,groups,DAY),partial=grouped(cc.prior?.hours,groups,limit),a=grouped(cc.week?.hours,groups,limit);
+      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 상품매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일과 전주는 같은 시각까지 비교하며 전일 선은 하루 전체입니다. 진행 중인 시간 묶음은 도움말에서 전일 동시간 금액도 확인할 수 있습니다. 미수집 자료는 제외합니다.');
       legend(head,false,!!a,!!p);
       const controls=add(hour,'div','ks1494groups'),sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>changeGroup(sel.value);
       const maxValue=Math.max(1,...v.map(x=>x??0),...(p||[]).map(x=>x??0),...(a||[]).map(x=>x??0)),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
       const gr=add(hour,'div','ks1491graph'),axis=add(gr,'div','ks1491axis');for(let i=4;i>=0;i--)add(axis,'span','',max>=10000?(max*i/4/10000).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만':format(max*i/4));
       const plot=add(gr,'div','ks1491plot');plot.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';
-      const msg=(g,i)=>groupLabel(g)+' · '+(selection==='all'?'전체':CHANNELS.find(x=>x[0]===selection)[1])+'\n당일 '+money(v[i])+'\n전일 '+money(p?.[i])+'\n전주 '+money(a?.[i]);
+      const msg=(g,i)=>groupLabel(g)+' · '+(selection==='all'?'전체':CHANNELS.find(x=>x[0]===selection)[1])+'\n당일 '+money(v[i])+'\n전일 '+money(p?.[i])+(g.from*3600000<limit&&g.to*3600000>limit&&partial?.[i]!=null?'\n전일 동시간 '+money(partial[i]):'')+'\n전주 '+money(a?.[i]);
       for(let i=0;i<groups.length;i++){
         const b=add(plot,'button');b.type='button';
         if(a?.[i]!=null)add(b,'i','ks1491bar').style.height=100*a[i]/max+'%';
