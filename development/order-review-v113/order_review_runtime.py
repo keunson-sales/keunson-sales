@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from order_review_core import ReviewStore
 from order_review_incremental import IncrementalCaptureReviews, SOURCES, valid_filename
+from order_review_observer import ReviewObserver
 
 class ReviewRuntime:
     def __init__(self, root, owner, request_fn, clock=time.monotonic):
@@ -19,6 +20,8 @@ class ReviewRuntime:
         try:
             self.store = ReviewStore(self.db)
             self.bridge = IncrementalCaptureReviews(root,self.store)
+            self.observer = ReviewObserver(self.store)
+            self.verify_budget = 0
         except Exception:
             self.db.close()
             raise
@@ -31,10 +34,9 @@ class ReviewRuntime:
         Only a previously rejected receipt that now parses and has a local upload ACK
         qualifies. Never close a review based solely on a successful HTTP status.
         """
-        budget = 2
+        self.verify_budget = 2
         def verify(channel,digest,filename):
-            nonlocal budget
-            if budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
+            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at or channel not in SOURCES or not valid_filename(filename):
                 return False
             try:
                 with (self.root/'spool'/SOURCES[channel][1]/filename).open('rb') as f:
@@ -53,7 +55,7 @@ class ReviewRuntime:
                 params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+channel,order_id='eq.'+oid,ordered_at='eq.'+ordered,select=','.join(expected),limit=2))
             except (OSError,ValueError,TypeError,IndexError,AttributeError):
                 return False
-            budget-=1
+            self.verify_budget-=1
             try:
                 actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
                 return isinstance(actual,list) and len(actual)==1 and all(k in actual[0] and actual[0][k]==v for k,v in expected.items())
@@ -61,6 +63,19 @@ class ReviewRuntime:
                 self.recovery_retry_at=self.clock()+3600
                 return False
         return verify
+
+    def verify_menu(self, token, key, expected):
+        if self.verify_budget<=0 or self.clock()<self.recovery_retry_at:
+            return False
+        channel,oid,ordered=key
+        params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+channel,order_id='eq.'+oid,ordered_at='eq.'+ordered,select='gross,items',limit=2))
+        self.verify_budget-=1
+        try:
+            actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
+            return isinstance(actual,list) and len(actual)==1 and actual[0].get('gross')==expected['gross'] and actual[0].get('items')==expected['items']
+        except Exception:
+            self.recovery_retry_at=self.clock()+3600
+            return False
 
     def flush(self, token):
         if self.clock() < self.retry_at:
