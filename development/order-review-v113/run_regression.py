@@ -19,7 +19,7 @@ def main():
                 raise RuntimeError(f'Stale web regression fixture: {name}')
     run([sys.executable, '-m', 'py_compile', *sorted(p.name for p in BASE.glob('*.py'))])
     run([sys.executable, '-m', 'unittest', '-v', 'test_order_review_core', 'test_order_review_adapter'], BASE / 'legacy-prototype-tests')
-    run([sys.executable, '-m', 'unittest', '-v', 'test_review_incremental', 'test_review_runtime', 'test_review_observer', 'test_uploader_integration', 'test_review_extra', 'test_review_transfer'])
+    run([sys.executable, '-m', 'unittest', '-v', 'test_review_incremental', 'test_review_runtime', 'test_review_observer', 'test_uploader_integration', 'test_review_extra', 'test_review_transfer', 'test_review_history'])
     for name in ('order-review-merge-v1490.js', 'order-review-ui-v1490.js'):
         run(['node', '--check', name])
     run(['node', '--test', 'test_review_merge.js', 'test_review_ui.js'])

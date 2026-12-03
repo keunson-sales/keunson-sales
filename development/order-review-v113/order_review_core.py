@@ -24,6 +24,8 @@ class ReviewStore:
           key TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL,
           changed TEXT NOT NULL, PRIMARY KEY(key,revision))''')
         db.execute('CREATE INDEX IF NOT EXISTS review_outbox_pending ON review_outbox(last_changed,key) WHERE ack<revision')
+        db.execute('CREATE TABLE IF NOT EXISTS review_send_retry (key TEXT NOT NULL,revision INTEGER NOT NULL,retry_at REAL NOT NULL,PRIMARY KEY(key,revision))')
+        self.last_rejected=0
         db.commit()
     def observe(self, channel, identity, kind, reason, impact, amount=None, order_id=None, ordered_at=None):
         if reason not in REASONS or impact not in STATES: raise ValueError('invalid status')
@@ -52,12 +54,28 @@ class ReviewStore:
     def pending(self,limit=50):
         return [dict(review_key=k,revision=r,first_seen=f,last_changed=l,**json.loads(p)) for k,p,r,f,l in self.db.execute('SELECT key,payload,revision,first_seen,last_changed FROM review_outbox WHERE ack<revision ORDER BY last_changed,key LIMIT ?',(min(50,max(1,limit)),))]
     def sync(self,transport):
-        batch=self.pending()
+        # Preserve each local state transition, even if resolved before first upload.
+        # Retry at most one historical revision per key per ordinary upload cycle.
+        stamp=datetime.now(timezone.utc).timestamp()
+        sql='''SELECT h.key,h.payload,h.revision,o.first_seen,h.changed
+            FROM review_outbox o JOIN review_history h ON h.key=o.key
+              AND h.revision=(SELECT min(j.revision) FROM review_history j WHERE j.key=o.key AND j.revision>o.ack)
+            LEFT JOIN review_send_retry r ON r.key=h.key AND r.revision=h.revision
+            WHERE o.ack<o.revision AND coalesce(r.retry_at,0)<=?
+            ORDER BY h.changed,h.key LIMIT 50'''
+        batch=[dict(review_key=k,revision=r,first_seen=f,last_changed=l,**json.loads(p)) for k,p,r,f,l in self.db.execute(sql,(stamp,))]
+        self.last_rejected=0
         if not batch:return 0
         requested={(r['review_key'],r['revision']) for r in batch}
         accepted={(r['review_key'],r['revision']) for r in transport(batch)} & requested
+        rejected=requested-accepted
         with self.db:
-            for k,r in accepted:self.db.execute('UPDATE review_outbox SET ack=max(ack,?) WHERE key=? AND revision>=?',(r,k,r))
+            for k,r in accepted:
+                self.db.execute('UPDATE review_outbox SET ack=max(ack,?) WHERE key=? AND revision>=?',(r,k,r))
+                self.db.execute('DELETE FROM review_send_retry WHERE key=? AND revision<=?',(k,r))
+            for k,r in rejected:
+                self.db.execute('INSERT INTO review_send_retry VALUES(?,?,?) ON CONFLICT(key,revision) DO UPDATE SET retry_at=excluded.retry_at',(k,r,stamp+3600))
+        self.last_rejected=len(rejected)
         return len(accepted)
     def open_count(self):
         return sum(json.loads(p)['status']=='open' for p, in self.db.execute('SELECT payload FROM review_outbox'))
