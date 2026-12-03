@@ -77,7 +77,9 @@ try {
   if ($decision -ne 6) { Log ('Deferred by user or timeout: '+$m.version); return }
   $out=Join-Path $root 'receiver-install-output.log'
   $err=Join-Path $root 'receiver-install-error.log'
-  $p=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList (ArgsFor $stage) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -Wait
+  $p=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList (ArgsFor $stage) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+  if (!$p.WaitForExit(600000)) { throw 'Installer still running after 10 minutes; inspect logs before retrying' }
+  $p.Refresh()
   if ($p.ExitCode -ne 0) { $state.failed_generation=[int]$m.generation; SaveState $state; throw ('Receiver installer failed, exit '+$p.ExitCode) }
   $dest=Join-Path $root $m.receiver_file
   if (!(Test-Path -LiteralPath $dest -PathType Leaf) -or (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $m.receiver_sha256) { $state.failed_generation=[int]$m.generation; SaveState $state; throw 'Installed receiver SHA256 mismatch' }
