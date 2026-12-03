@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "generation": 1,
+  "version": "1.4.0",
+  "source_commit": "51266191c0ea8e211e2d5653e1f611b35690ac55",
+  "path": "call-updates/releases/0001/install.ps1",
+  "sha256": "ecbb2693cdd14147ffcfc486d0ea0df0074f6d1666d556c20e5a11f055cefdda",
+  "size": 33695,
+  "receiver_file": "store_messenger_v14.py",
+  "receiver_sha256": "561c1fc3d2be72ed2b7e447f6df7840bcb86f9444e58b947de1e6645dad5cd59"
+}
