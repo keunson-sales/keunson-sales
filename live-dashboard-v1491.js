@@ -102,8 +102,9 @@
     const touch=event?.pointerType==='touch'||(event?.pointerType!=='mouse'&&matchMedia('(hover: none)').matches);
     if(touch){tipNode.style.left='50%';tipNode.style.top='max(14px, env(safe-area-inset-top))';tipNode.style.transform='translateX(-50%)';return;}
     const rect=anchor.getBoundingClientRect();
-    const x=Number.isFinite(event?.clientX)&&event?.detail!==0?event.clientX:rect.left+rect.width/2;
-    const y=Number.isFinite(event?.clientY)&&event?.detail!==0?event.clientY:rect.bottom;
+    const pointer=Number.isFinite(event?.clientX)&&Number.isFinite(event?.clientY)&&(event?.type!=='click'||event?.detail!==0);
+    const x=pointer?event.clientX:rect.left+rect.width/2;
+    const y=pointer?event.clientY:rect.bottom;
     tipNode.style.transform='none';
     const w=tipNode.offsetWidth,h=tipNode.offsetHeight;
     tipNode.style.left=Math.max(8,Math.min(x+13,root.innerWidth-w-8))+'px';
@@ -135,7 +136,7 @@
   function setAI(value){if(ai?.owner===value?.owner&&ai?.date===value?.date&&Number.isFinite(ai?.sales)&&!Number.isFinite(value?.sales))return;ai=value;if(currentMount?.alive())currentMount.paintAI();}
   async function readSavedAI(db,d){
     if(d!==day(Date.now()))return {sales:null,message:'오늘 날짜의 예측만 조회할 수 있습니다.'};
-    const r=await db.rpc('ks_ai_forecast_v1',{p_action:'get'});
+    const r=await db.rpc('ks_ai_forecast_v1',{p_action:'get'}).abortSignal(AbortSignal.timeout(15000));
     if(r.error)throw Error(r.error.message||'AI 예상 매출 조회 실패');
     const state=r.data;
     if(!state||state.date!==d||state.schema_version!==2)throw Error('예측 자료 확인 필요');
