@@ -1,0 +1,5 @@
+# Receiver update channel
+
+Same repository, independent of collector-updates. One-time setup runs under the existing interactive Windows user and creates KeunsonCallUpdateV1. Hourly check; visible approval required. Existing collector task/manifest, credentials, printer, order database and upload interval unchanged. A running paired receiver is required. V1.4 installer backs up the receiver and startup shortcut, verifies Python syntax, starts the new receiver, and restores the previous version on startup failure. Live delivery requires store testing.
+
+Publish immutable numbered releases at call-updates/releases/NNNN/install.ps1. Complete installer must preserve pairing, handle installed versions and roll back on startup failure. Commit release files first, then publish manifest pinned to the release commit with exact byte size and SHA256, receiver filename/hash. Never reuse a generation. Repository write access is the trust boundary; use MFA. No unattended install or Supabase calls by updater. Receipt SQL remains separate. Logs and state in %LOCALAPPDATA%/KeunsonCall/receiver-update*.log or .json, receiver-install-output.log and receiver-install-error.log.
