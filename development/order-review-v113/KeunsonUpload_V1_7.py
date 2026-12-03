@@ -178,7 +178,7 @@ def main():
     email=input('Supabase login email: ').strip(); password=getpass.getpass('Password (hidden): ')
     session=None; owner=None; store=None; sent=set(); menu=MenuSync(root); expiry=0; failures=0; menu_retry={}
     review_runtime=None
-    print('V1.13.0-dev2 staging uploader + persistent ack + auth recovery; V1.3 must stay running',flush=True)
+    print('V1.13.0-dev3 staging uploader + persistent ack + auth recovery; V1.3 must stay running',flush=True)
     def install_session(s):
         nonlocal session,owner,store,sent,expiry
         uid=s['user']['id'] if s.get('user') else owner
@@ -201,10 +201,20 @@ def main():
                     print('Refresh rejected; attempting fresh login once',flush=True)
                     login()
             token=session['access_token']
+            try:
+                if review_runtime is None:review_runtime=ReviewRuntime(root,owner,request)
+            except Exception as e:
+                print('Review setup failed:',type(e).__name__,'; sales upload unaffected',flush=True)
             data=list(rows(root)); pending=[r for r in data if (r['channel'],r['order_id'],r['ordered_at']) not in sent]
             for i in range(0,len(pending),100):
                 batch=pending[i:i+100]
-                request('/rest/v1/'+TABLE+'?on_conflict=owner_id,channel,order_id,ordered_at',[dict(r,owner_id=owner) for r in batch],token,'resolution=ignore-duplicates,return=minimal')
+                try:
+                    request('/rest/v1/'+TABLE+'?on_conflict=owner_id,channel,order_id,ordered_at',[dict(r,owner_id=owner) for r in batch],token,'resolution=ignore-duplicates,return=minimal')
+                except Exception:
+                    if review_runtime is not None:
+                        try:review_runtime.record_transfer_failure(batch)
+                        except Exception as e:print('Transfer review persistence failed:',type(e).__name__,flush=True)
+                    raise
                 keys={(r['channel'],r['order_id'],r['ordered_at']) for r in batch}; store.save('order',keys); sent.update(keys)
             candidates=[]
             try:
@@ -231,14 +241,16 @@ def main():
             try:
                 walkin_status=walkin_stage_tick(root,owner,token,review_runtime=review_runtime)
                 if walkin_status.get('sent') or walkin_status.get('blocked') or walkin_status.get('review') or walkin_status.get('menu_pending'):
-                    print('V1.13.0-dev2 walkin stage:',walkin_status,flush=True)
+                    print('V1.13.0-dev3 walkin stage:',walkin_status,flush=True)
             except Exception as e:
                 print('Walkin stage failed:',type(e).__name__,'; delivery upload unaffected',flush=True)
             # Review work follows financial uploads; no independent timer.
             try:
                 if review_runtime is None:
                     review_runtime=ReviewRuntime(root,owner,request)
-                review_runtime.inspect(review_runtime.verifier(token,sent,parse_baemin,parse_coupang,parse_extra))
+                verify=review_runtime.verifier(token,sent,parse_baemin,parse_coupang,parse_extra)
+                review_runtime.reconcile_transfers(token,data,sent)
+                review_runtime.inspect(verify)
                 review_runtime.observer.delivery(menu.last_failures,menu.last_valid,menu.last_conflicts,sent,menu.sent,lambda key,value:review_runtime.verify_menu(token,key,value))
             except Exception as e:
                 print('Review inspection failed:',type(e).__name__,'; sales upload unaffected',flush=True)
@@ -700,7 +712,7 @@ def walkin_stage_tick(root, owner, token, transport=None, health_transport=None,
     menu_pending=sum(1 for r in candidates if not r.get('items'))
     return {'blocked':bool(failed_sources),'failed_sources':sorted(failed_sources),'review':len(unexpected),'sent':sent,'legacy_review':len(reviews),'candidates':len(candidates),'menu_pending':menu_pending,'review_reasons':dict(review_reasons)}
 
-# V1.13.0-dev2 embedded review modules (staging; not a release).
+# V1.13.0-dev3 embedded review modules (staging; not a release).
 """Offline review outbox prototype; never modifies sales or capture databases."""
 import hashlib, json, re, sqlite3
 from datetime import datetime, timezone
@@ -956,6 +968,9 @@ class ReviewRuntime:
             self.bridge = IncrementalCaptureReviews(root,self.store)
             self.observer = ReviewObserver(self.store)
             self.verify_budget = 0
+            self.db.execute('CREATE TABLE IF NOT EXISTS review_transfer_due (key TEXT PRIMARY KEY, channel TEXT NOT NULL, oid TEXT NOT NULL, ordered_at TEXT NOT NULL, next_check REAL NOT NULL)')
+            self.db.execute('CREATE INDEX IF NOT EXISTS review_transfer_due_time ON review_transfer_due(next_check,key)')
+            self.db.commit()
         except Exception:
             self.db.close()
             raise
@@ -1015,6 +1030,43 @@ class ReviewRuntime:
         except Exception:
             self.recovery_retry_at=self.clock()+3600
             return False
+
+    def record_transfer_failure(self, batch):
+        """Keep the failed ordinary upload batch locally, without guessing sales."""
+        for row in batch[:100]:
+            ch,oid,stamp=(row.get(k) for k in ('channel','order_id','ordered_at'))
+            if ch not in SOURCES and ch not in EXTRA_SOURCES:continue
+            if not safe_order_id(oid) or not safe_review_time(stamp) or stamp[:10]<'2026-12-01':continue
+            key=self.store.observe(ch,json.dumps([oid,stamp],separators=(',',':')),'transfer','transfer_failed','unknown',review_amount(row.get('gross')),oid,stamp)
+            with self.db:
+                self.db.execute('INSERT OR IGNORE INTO review_transfer_due VALUES(?,?,?,?,?)',(key,ch,oid,stamp,0))
+
+    def reconcile_transfers(self, token, data, sent):
+        """Retry verification only for known failed uploads; share the existing 2-call budget."""
+        due=self.db.execute('SELECT key,channel,oid,ordered_at FROM review_transfer_due WHERE next_check<=? ORDER BY next_check,key LIMIT 20',(time.time(),)).fetchall()
+        if not due:return 0
+        known={(r['channel'],r['order_id'],r['ordered_at']):r for r in data}
+        resolved=0
+        for key,ch,oid,stamp in due:
+            identity=(ch,oid,stamp);row=known.get(identity)
+            if self.verify_budget<=0 or self.clock()<self.recovery_retry_at:break
+            with self.db:self.db.execute('UPDATE review_transfer_due SET next_check=? WHERE key=?',(time.time()+900,key))
+            if row is None or identity not in sent:continue
+            fields=('gross','discount','paid','tip','delivery_base','delivery_discount','total','discount_known')
+            expected={k:row[k] for k in fields if k in row}
+            if not all(k in expected for k in ('gross','discount','paid','discount_known')):continue
+            params=urllib.parse.urlencode(dict(owner_id='eq.'+self.owner,channel='eq.'+ch,order_id='eq.'+oid,ordered_at='eq.'+stamp,select=','.join(expected),limit=2))
+            self.verify_budget-=1
+            try:
+                actual=self.request_fn('/rest/v1/printer_orders_v14?'+params,token=token)
+                if isinstance(actual,list) and len(actual)==1 and all(k in actual[0] and actual[0][k]==v for k,v in expected.items()):
+                    self.store.resolve(key,verified=True)
+                    with self.db:self.db.execute('DELETE FROM review_transfer_due WHERE key=?',(key,))
+                    resolved+=1
+            except Exception:
+                self.recovery_retry_at=self.clock()+3600
+                break
+        return resolved
 
     def flush(self, token):
         if self.clock() < self.retry_at:

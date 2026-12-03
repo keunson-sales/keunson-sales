@@ -26,10 +26,28 @@ begin
  if u is null then raise exception 'login required'; end if;
  if jsonb_typeof(batch) is distinct from 'array' or jsonb_array_length(batch)>50 then raise exception 'invalid batch'; end if;
  for x in select * from jsonb_to_recordset(batch) as t(review_key text,revision integer,channel text,kind text,reason text,impact text,amount bigint,order_id text,ordered_at timestamptz,status text,first_seen timestamptz,last_changed timestamptz) loop
- insert into public.order_review_history_v113 values(u,x.review_key,x.revision,x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed) on conflict do nothing;
- insert into public.order_review_v113 as r values(u,x.review_key,x.revision,x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)
- on conflict on constraint order_review_v113_pkey do update set revision=excluded.revision,reason=excluded.reason,impact=excluded.impact,amount=excluded.amount,order_id=excluded.order_id,ordered_at=excluded.ordered_at,status=excluded.status,last_changed=excluded.last_changed where r.revision<excluded.revision;
- return query select x.review_key,x.revision;
+ -- Reject revision reuse with different contents; only exact stored content is acknowledged.
+ -- Each row is isolated so a conflict cannot roll back unrelated valid records.
+ begin
+  if x.first_seen>x.last_changed then raise exception 'invalid review chronology' using errcode='P0004'; end if;
+  insert into public.order_review_v113 as r values(u,x.review_key,x.revision,x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)
+  on conflict on constraint order_review_v113_pkey do update set revision=excluded.revision,reason=excluded.reason,impact=excluded.impact,amount=excluded.amount,order_id=excluded.order_id,ordered_at=excluded.ordered_at,status=excluded.status,last_changed=excluded.last_changed
+  where r.revision<excluded.revision and r.channel=excluded.channel and r.kind=excluded.kind and r.first_seen=excluded.first_seen and r.last_changed<=excluded.last_changed;
+  if not exists (select 1 from public.order_review_v113 r where r.owner_id=u and r.review_key=x.review_key and r.revision=x.revision
+    and row(r.channel,r.kind,r.reason,r.impact,r.amount,r.order_id,r.ordered_at,r.status,r.first_seen,r.last_changed)
+        is not distinct from row(x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)) then
+   raise exception 'review revision conflict' using errcode='P0004';
+  end if;
+  insert into public.order_review_history_v113 values(u,x.review_key,x.revision,x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed) on conflict do nothing;
+  if not exists (select 1 from public.order_review_history_v113 h where h.owner_id=u and h.review_key=x.review_key and h.revision=x.revision
+    and row(h.channel,h.kind,h.reason,h.impact,h.amount,h.order_id,h.ordered_at,h.status,h.first_seen,h.last_changed)
+        is not distinct from row(x.channel,x.kind,x.reason,x.impact,x.amount,x.order_id,x.ordered_at,x.status,x.first_seen,x.last_changed)) then
+   raise exception 'review history conflict' using errcode='P0004';
+  end if;
+  return query select x.review_key,x.revision;
+ exception when assert_failure or check_violation or not_null_violation then
+  continue;
+ end;
  end loop;
 end $$;
 revoke all on function public.ks_sync_order_reviews_v113(jsonb) from public,anon;
