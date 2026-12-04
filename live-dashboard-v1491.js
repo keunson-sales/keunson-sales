@@ -242,16 +242,22 @@
     hourly();platforms();old.replaceWith(grid);breakdowns();
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
   }
-  async function render({db,owner,d,delivery,alive,renderBreakdowns}){
-    if(!alive())return;
+  async function prepare({db,owner,d,delivery}){
     const signal=AbortSignal.timeout(16000);
     const [w,h]=await Promise.allSettled([d>=CUTOFF?readWalkin(db,owner,[d],signal):Promise.reject(Error('수집 시작 이전')),history(db,owner,d,signal)]);
-    if(!alive())return;
     const walkKnown=w.status==='fulfilled',walkRows=walkKnown?w.value:[],historyOK=h.status==='fulfilled'&&walkKnown;
-    const rows=[...delivery,...walkin(walkRows)];
-    const limit=d===day(Date.now())?Math.max(0,Math.min(DAY,Date.now()-start(d))):DAY;
-    draw({db,owner,d,rows,history:historyOK?h.value:new Map(),limit,walkKnown,walkRows,historyOK,alive,renderBreakdowns});
+    return {db,owner,d,rows:[...delivery,...walkin(walkRows)],history:historyOK?h.value:new Map(),walkKnown,walkRows,historyOK};
   }
-  const api={render,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
+  function commit(prepared,{alive,renderBreakdowns}){
+    if(!alive())return false;
+    const d=prepared.d,limit=d===day(Date.now())?Math.max(0,Math.min(DAY,Date.now()-start(d))):DAY;
+    draw({...prepared,limit,alive,renderBreakdowns});return true;
+  }
+  async function render({db,owner,d,delivery,alive,renderBreakdowns}){
+    if(!alive())return;
+    const prepared=await prepare({db,owner,d,delivery});
+    return commit(prepared,{alive,renderBreakdowns});
+  }
+  const api={render,prepare,commit,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
   root.ksLiveDashboard1491=api;return api;
 })(globalThis);
