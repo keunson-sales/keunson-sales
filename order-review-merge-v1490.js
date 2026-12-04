@@ -43,7 +43,7 @@
    if(signal.aborted)throw Error('조회 응답 시간 초과');
    if(res.error||!Array.isArray(res.data?.rows)||res.data.rows.length>500)throw Error('combined live orders unavailable');
    liveCooldown.delete(owner);
-   return {response:res.data.rows.some(r=>!Object.hasOwn(r,'kind'))?await legacy():{data:res.data.rows,error:null},count:reviewSummary(res.data)};
+   return {response:res.data.rows.some(r=>!Object.hasOwn(r,'kind')||(r.channel==='yogiyo'&&(!Object.hasOwn(r,'delivery_base')||!Object.hasOwn(r,'delivery_discount'))))?await legacy():{data:res.data.rows,error:null},count:reviewSummary(res.data)};
   }catch(e){
    if(signal.aborted)throw e;
    liveCooldown.set(owner,Date.now()+900000);

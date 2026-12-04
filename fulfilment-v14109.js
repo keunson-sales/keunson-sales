@@ -23,11 +23,18 @@ function classify(r){
  if(ch==='ddangyo')return store?'store':platform?'platform':'unknown';
  return 'unknown';
 }
-function fee(r){return classify(r)==='store'?n(r.source==='phone'&&r.delivery_fee!=null?r.delivery_fee:r.tip):0}
+function customerFee(r){return classify(r)==='store'?n(r.source==='phone'&&r.delivery_fee!=null?r.delivery_fee:r.tip):0}
+function supportedFee(r){
+ if(r.channel!=='yogiyo'||classify(r)!=='store')return 0;
+ const base=n(r.delivery_base),discount=n(r.delivery_discount),tip=n(r.tip);
+ // Receipt parser records explicit Yogiyo delivery support in delivery_discount.
+ return base!==null&&discount!==null&&tip!==null&&discount>0&&base===tip+discount?discount:0;
+}
+function fee(r){const customer=customerFee(r);return customer===null?null:customer+supportedFee(r)}
 const product=r=>n(r.gross)??0;
 const gross=r=>product(r)+(fee(r)??0);
 const paid=r=>{const p=n(r.paid)??Math.max(0,product(r)-(n(r.discount)??0));return p+(r.source==='phone'&&r._phonePaidIncludesFee?p===product(r)?(fee(r)??0):0:fee(r)??0)};
 const dailyProduct=r=>Math.max(0,(n(r.sales)??0)-(n(r._deliveryFee14109)??0));
 const labels={store:'가게배달',platform:'플랫폼 배달',platform_untyped:'쿠팡이츠 · 유형 미기록',pickup:'픽업·포장',unknown:'유형 확인 필요',recook:'재조리'};
-root.ksFulfilment14109={classify,fee,product,gross,paid,dailyProduct,labels};
+root.ksFulfilment14109={classify,fee,customerFee,supportedFee,product,gross,paid,dailyProduct,labels};
 })(typeof window==='undefined'?globalThis:window);

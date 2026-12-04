@@ -86,7 +86,7 @@
     if(hit&&hit.expires>Date.now())return hit.promise;
     const promise=(async()=>{
       const [raw,edits,w,recooks]=await Promise.all([
-        readPages(db,owner,'printer_orders_v14','channel,order_id,ordered_at,kind,gross,discount,paid,tip,discount_known',['ordered_at','channel','order_id'],dates,signal),
+        readPages(db,owner,'printer_orders_v14','channel,order_id,ordered_at,kind,gross,discount,paid,tip,discount_known,delivery_base,delivery_discount',['ordered_at','channel','order_id'],dates,signal),
         readPages(db,owner,'printer_adjustments_v16','id,channel,order_id,ordered_at,action,gross,discount,tip',['id'],dates,signal),
         readWalkin(db,owner,dates,signal),root.ksRecook14102.read(db,owner,dates.slice().sort()[0],dates.slice().sort().at(-1))]);
       const by=new Map(dates.map(d=>[d,{observed:false,rows:[]}]));
