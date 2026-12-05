@@ -1421,17 +1421,23 @@ def sync_receipt_diagnostics(runtime,token):
         pending.append(dict(review_key=key,channel=ch,encoding=encoding,error_code=diagnostic_error(raw,ch),byte_count=len(raw),layout=layout))
         identities[key]=(ch,digest)
     if not pending:return
-    try:
-        result=runtime.request_fn('/rest/v1/rpc/ks_sync_receipt_diag_v14127',{'batch':pending},token)
-        ack={x['review_key'] for x in (result or []) if isinstance(x,dict) and x.get('review_key') in identities}
+    # Special uses a versioned RPC; an old server cannot acknowledge the refreshed evidence.
+    for special, rpc in ((False,'ks_sync_receipt_diag_v14127'),(True,'ks_sync_receipt_diag_v14128')):
+        batch=[x for x in pending if (x['channel']=='special')==special]
+        if not batch:continue
+        requested={x['review_key'] for x in batch}
+        ack=set()
+        try:
+            result=runtime.request_fn('/rest/v1/rpc/'+rpc,{'batch':batch},token)
+            ack={x['review_key'] for x in (result or []) if isinstance(x,dict) and x.get('review_key') in requested}
+        except Exception:
+            pass
+        table='review_diag_special_v128' if special else 'review_diag_v127'
         with db:
-            for k,(ch,digest) in identities.items():
-                table='review_diag_special_v128' if ch=='special' else 'review_diag_v127'
+            for k in requested:
+                ch,digest=identities[k]
                 db.execute('INSERT OR REPLACE INTO '+table+' VALUES(?,?,?,?)',(ch,digest,int(k in ack),0 if k in ack else stamp+900))
         if ack:print('Receipt diagnostics acknowledged:',len(ack),flush=True)
-        if len(ack)<len(pending):runtime.diag_retry_at=runtime.clock()+900
-    except Exception:
-        runtime.diag_retry_at=runtime.clock()+3600
 
 
 def retry_extra_diagnostics(runtime):
