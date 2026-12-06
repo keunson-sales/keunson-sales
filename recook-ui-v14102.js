@@ -32,6 +32,58 @@
  actions.append(button('정산완료',()=>process('settle'),'primary'),button('보전불가',()=>process('reject'),'danger'));d.addEventListener('cancel',ev=>{if(processing)ev.preventDefault()});
  }
  window.ksRecookDetail14102=async r=>{try{const uid=await owner(),date=R.day(r.ordered_at),all=await R.read(db(),uid,date,date,true,true),found=all.find(x=>x.id===r.id);if(!found)throw Error('재조리 상세를 찾지 못했습니다.');detail(found)}catch(x){alert(x.message)}};
+
+ // V14.134: zero-price Coupang re-delivery never enters the sales or customer-order aggregation.
+ const resendSection=node('section');resendSection.id='ksResendSection14134';resendSection.style.marginTop='24px';
+ const resendStatus=node('p','조회 대기'),resendWrap=node('div');resendWrap.className='ks-comp-table';
+ const resendTable=node('table'),resendHead=resendTable.createTHead().insertRow();
+ for(const t of ['재발송 발생일','플랫폼','원주문번호','상품매출','실제 보상금','상태','관리'])resendHead.append(node('th',t));
+ const resendBody=resendTable.createTBody();resendWrap.append(resendTable);
+ const resendHint=node('p','오배달 재발송 · 결제금액 0원 · 고객 주문 및 상품매출 제외 · 실제 조리 기록 1건 · 손실보상 자동신청 확인 후 등록');resendHint.className='hint';
+ let resendRows=[],resendSeq=0,resendLimit=50;
+ const resendMore=button('50건 더 보기',()=>{resendLimit+=50;drawResends()});resendMore.hidden=true;
+ resendSection.append(node('h3','쿠팡이츠 오배달 재발송 관리'),resendHint,resendStatus,resendWrap,resendMore);page.append(resendSection);
+ function drawResends(){
+  resendBody.replaceChildren();
+  for(const r of resendRows.slice(0,resendLimit)){const tr=resendBody.insertRow();for(const v of [R.day(r.occurred_at),'쿠팡이츠',r.original_order_id||'연결 필요','0원',r.actual_amount==null?'미확정':fmt(r.actual_amount),R.labels[r.status]||r.status,button(r.status==='approved'&&!window.__storeReadOnly?.()?'처리':'상세',()=>resendDetail(r),'ks-comp-link')]){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v}}
+  if(!resendRows.length){const td=resendBody.insertRow().insertCell();td.colSpan=7;td.textContent='조회 조건에 해당하는 재발송 내역이 없습니다.'}
+  resendMore.hidden=resendRows.length<=resendLimit;
+  resendStatus.textContent='재발송 조리 '+resendRows.length+'건 · 정산예정 '+resendRows.filter(r=>r.status==='approved').length+'건 · 실제 보상금 '+fmt(resendRows.reduce((a,r)=>a+Number(r.actual_amount||0),0));
+ }
+ async function refreshResends(){
+  if(!open())return;const seq=++resendSeq;resendStatus.textContent='재발송 조회 중…';
+  try{const uid=await owner(),from=e('ksCompFrom59')?.value||R.cutoff,to=e('ksCompTo59')?.value||R.today(),platform=e('ksCompPlatform59')?.value||'all',state=e('ksCompState59')?.value||'all';
+   if(platform!=='all'&&platform!=='coupang'){resendRows=[];drawResends();return}
+   if(!from||!to||from>to)throw Error('조회 기간 확인 필요');
+   const end=new Date(Date.parse(to+'T00:00:00+09:00')+86400000).toISOString(),all=[];
+   for(let offset=0;offset<10000;offset+=500){let q=db().from('coupang_resends_v14134').select('review_key,occurred_at,original_order_id,original_ordered_at,status,actual_amount,deposit_date').eq('owner_id',uid).gte('occurred_at',new Date(from+'T00:00:00+09:00').toISOString()).lt('occurred_at',end).order('occurred_at',{ascending:false}).order('review_key').range(offset,offset+499);if(state!=='all')q=q.eq('status',state);const res=await q;if(res.error)throw res.error;all.push(...(res.data||[]));if((res.data||[]).length<500)break;}
+   if(seq!==resendSeq||!open())return;resendRows=all;resendLimit=50;drawResends();
+  }catch(x){if(seq===resendSeq)resendStatus.textContent='재발송 조회 실패: '+x.message}
+ }
+ function resendDetail(r){
+  if(busy)return;const d=dialog('쿠팡이츠 오배달 재발송'),msg=node('p'),actions=node('div');let processing=false;
+  const close=button('닫기',()=>{if(!processing)d.close()});
+  d.append(close,node('p','발생: '+new Date(r.occurred_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})),node('p','원주문: '+(r.original_order_id||'연결 필요')),node('p','상품매출 0원 · 고객 주문수 추가 없음 · 재발송 조리 1건'),node('p','상태: '+(R.labels[r.status]||r.status)+' · 실제 보상금 '+(r.actual_amount==null?'미확정':fmt(r.actual_amount))+(r.deposit_date?' · 입금일 '+r.deposit_date:'')));
+  if(r.status!=='approved'||window.__storeReadOnly?.())return;
+  const order=node('input');order.type='text';order.maxLength=80;order.value=r.original_order_id||'';order.placeholder='쿠팡 원주문번호';
+  const amount=node('input');amount.type='number';amount.min='1';amount.step='1';amount.inputMode='numeric';amount.placeholder='실제 입금액';
+  const date=node('input');date.type='date';date.value=R.today();date.min=R.day(r.occurred_at);date.max=R.today();
+  async function process(action){
+   if(processing)return;const a=Number(amount.value);
+   if(action==='link'&&!order.value.trim()){msg.textContent='원주문번호를 입력하세요.';return}
+   if(action==='settle'&&(!Number.isSafeInteger(a)||a<=0||a>2147483647||!date.value||date.value<date.min||date.value>date.max)){msg.textContent='실제 입금액과 입금일을 확인하세요.';return}
+   if(!confirm(action==='link'?'이 원주문번호로 연결할까요?':action==='settle'?fmt(a)+' 실제 입금액을 추가 정산금으로 등록할까요? 기존 상품매출은 변경하지 않습니다.':'보전불가로 처리할까요? 재발송 기록은 유지합니다.'))return;
+   processing=busy=true;for(const b of d.querySelectorAll('button'))b.disabled=true;
+   try{const res=await db().rpc('ks_coupang_resend_v14134',{p_review_key:r.review_key,p_action:action,p_order_id:action==='link'?order.value.trim():null,p_amount:action==='settle'?a:null,p_deposit_date:action==='settle'?date.value:null});if(res.error)throw res.error;if(res.data?.review_key!==r.review_key||action==='settle'&&res.data.status!=='settled'||action==='reject'&&res.data.status!=='rejected'||action==='link'&&res.data.original_order_id!==order.value.trim())throw Error('저장 결과 확인 필요');d.close();await notify();window.dispatchEvent(new Event('ks-resend-saved14134'));}catch(x){msg.textContent='처리 실패: '+x.message}finally{processing=busy=false;for(const b of d.querySelectorAll('button'))b.disabled=false}
+  }
+  d.append(field('원주문번호 (선택 · 발생 전 48시간 이내)',order),button('원주문 연결',()=>process('link')),field('실제 보상금 (원)',amount),field('입금일',date),node('p','정산 전 보상금 미확정 · 정산완료 시 실제 보상금만 추가 정산 및 손익에 반영'),msg,actions);
+  actions.className='flex';actions.append(button('정산완료',()=>process('settle'),'primary'),button('보전불가',()=>process('reject'),'danger'));d.addEventListener('cancel',ev=>{if(processing)ev.preventDefault()});
+ }
+ window.addEventListener('ks-resend-saved14134',()=>{if(open())void refreshResends()});
+ let resendVisible=false;const resendObserver=new MutationObserver(()=>{const v=open();if(v&&!resendVisible)void refreshResends();if(!v&&resendVisible)resendSeq++;resendVisible=v});for(const n of [page,e('realtimeView'),e('app')])resendObserver.observe(n,{attributes:true,attributeFilter:['class']});
+ for(const id of ['ksCompFrom59','ksCompTo59','ksCompPlatform59','ksCompState59'])e(id)?.addEventListener('change',()=>{if(open())void refreshResends()});
+ e('logout').addEventListener('click',()=>{resendSeq++;resendRows=[];resendBody.replaceChildren()});
+ if(open())void refreshResends();
  window.ksRecookRefresh14102=refresh;window.ksRecookNotify14102=notify;
  let visible=false;const observer=new MutationObserver(()=>{const v=open();if(v&&!visible)void refresh();if(!v&&visible)seq++;visible=v});for(const n of [page,e('realtimeView'),e('app')])observer.observe(n,{attributes:true,attributeFilter:['class']});
  for(const id of ['ksCompFrom59','ksCompTo59','ksCompPlatform59','ksCompState59'])e(id)?.addEventListener('change',()=>{if(open())void refresh()});
