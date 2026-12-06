@@ -1,5 +1,5 @@
 (()=>{
- const table='order_recooks_v14102',cutoff='2026-12-01',day=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}),today=()=>day(Date.now()),next=d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10),cache=new Map();
+ const table='order_recooks_combined_v14135',cutoff='2026-12-01',day=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}),today=()=>day(Date.now()),next=d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10),cache=new Map();
  const names={baemin:'배민',coupang:'쿠팡이츠',yogiyo:'요기요'},labels={approved:'정산예정',settled:'정산완료',rejected:'보전불가',store:'가게 부담'};
  const missing=e=>['42P01','PGRST205','PGRST202'].includes(String(e?.code));
  const active=r=>r.burden==='platform'&&['approved','settled'].includes(r.status);
@@ -28,7 +28,7 @@
   for(const [k,g] of groups){const i=index.get(k),r=i===undefined?{user_id:uid,sale_date:g.date,channel:g.channel,sales:0,orders:0,ad_sales:null,ad_spend:null,ad_orders:null,notes:'[광고데이터미입력]',_salesSource:'realtime'}:rows[i];const merged={...r,sales:Number(r.sales||0)+g.gross,orders:Number(r.orders||0)+g.billCount,_recookGross14102:g.gross,_recookCount14102:g.count,_recookBillCount14103:g.billCount};if(i===undefined)rows.push(merged);else rows[i]=merged}
   return rows.sort((a,b)=>b.sale_date.localeCompare(a.sale_date)||a.channel.localeCompare(b.channel));
  }
- function liveRows(rows){return rows.map(r=>({...r,_recook14102:true,gross:gross(r),referenceGross:Number(r.gross),discount:0,paid:0,tip:0,discount_known:true,region:'재조리'}))}
+ function liveRows(rows){return rows.map(r=>({...r,_recook14102:true,gross:gross(r),referenceGross:Number(r.gross),discount:0,paid:0,tip:0,discount_known:true,region:String(r.id).startsWith('resend:')?'재발송':'재조리'}))}
  window.ksRecook14102={read,merge,liveRows,clear,day,today,active,gross,demand,demandOrders,countable,names,labels,cutoff};
  window.addEventListener('ks-sales-changed',clear);
 })();
