@@ -9,6 +9,11 @@
  const nonnegative=n=>Number.isSafeInteger(n)&&n>=0;
  const kst=t=>t&&Number.isFinite(Date.parse(t))?new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false}):'미확인';
  const won=n=>n==null?'미확인':Number(n).toLocaleString('ko-KR')+'원';
+ function zeroResendCandidate(layout){
+ const rows=Array.isArray(layout)?layout:[];
+ const order=new Set(['주문금액','총 주문금액','총주문금액']),total=new Set(['총 결제금액','총결제금액']),amounts=new Set([...order,...total,'카드결제','현금결제','배달비']);
+ return rows.some(x=>order.has(x[1])&&x[3]===0)&&rows.some(x=>total.has(x[1])&&x[3]===0)&&!rows.some(x=>amounts.has(x[1])&&x[3]!=null&&x[3]!==0);
+ }
  function validSummary(v){return v&&typeof v==='object'&&[v.orders,v.unknown,v.sources,v.records].every(nonnegative)&&v.orders+v.unknown+v.sources<=v.records&&(v.records===0||v.orders+v.unknown+v.sources>0);}
  function describe(v){
   if(nonnegative(v))return v>0?`검토가 필요한 주문 기록 ${v}건`:'';
@@ -29,7 +34,7 @@
 
   const list=node('div','조회 중…');dialog.append(list);let offset=0;
   async function page(){
-   const {data,error}=await db.from('order_review_v113').select('channel,order_id,ordered_at,amount,kind,reason,impact,first_seen,last_changed,status,review_key').eq('owner_id',owner).eq('status',status).order('last_changed',{ascending:false}).order('review_key').range(offset,offset+49);
+   const {data,error}=await db.from('order_review_open_v14134').select('channel,order_id,ordered_at,amount,kind,reason,impact,first_seen,last_changed,status,review_key').eq('owner_id',owner).eq('status',status).order('last_changed',{ascending:false}).order('review_key').range(offset,offset+49);
    if(ticket!==epoch||openTicket!==openRevision||owner!==uid||!dialog.open)return;
    if(error)throw error;
    if(offset===0)list.replaceChildren();
@@ -42,7 +47,7 @@
        pane.replaceChildren(node('p','분석 오류: '+data.error_code+' · 문자 형식 '+data.encoding+' · '+data.byte_count+' bytes'),node('p','개인정보 제거된 진단용 자료입니다. K=한글, A=영문, D=숫자, X=기타 문자. 금액은 허용된 금액 항목만 표시합니다.'));
        const lines=(Array.isArray(data.layout)?data.layout:[]).map(v=>String(v[0])+' | '+v[1]+' | '+v[2]+(v[3]==null?'':' | '+won(v[3])));
        const pre=node('pre',lines.join('\n')||'문자 해석 불가 또는 표시 가능한 항목 없음');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 monospace;padding:8px;background:var(--ks-soft,#eef2f7);border-radius:8px';pane.append(pre);
-       const copy=node('button','진단 정보 복사');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(names[r.channel]+' · '+data.error_code+' · '+data.encoding+'\n'+lines.join('\n'));copy.textContent='복사 완료'}catch(_){copy.textContent='위 진단 내용을 직접 선택해 복사하세요'}};pane.append(copy);
+       const copy=node('button','진단 정보 복사');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(names[r.channel]+' · '+data.error_code+' · '+data.encoding+'\n'+lines.join('\n'));copy.textContent='복사 완료'}catch(_){copy.textContent='위 진단 내용을 직접 선택해 복사하세요'}};pane.append(copy);if(r.channel==='coupang'&&r.impact==='held'&&zeroResendCandidate(data.layout)&&!window.__storeReadOnly?.()){const msg=node('p','0원 영수증 · 재발송 여부는 쿠팡 주문 화면에서 확인하세요.');const register=node('button','오배달 재발송으로 등록');register.type='button';register.onclick=async()=>{if(!confirm('쿠팡에서 오배달 재발송 및 손실보상 자동신청이 확인되었습니까? 고객 주문 및 상품매출에는 추가하지 않고 정산예정 1건만 등록합니다.'))return;register.disabled=true;try{const res=await db.rpc('ks_coupang_resend_v14134',{p_review_key:r.review_key,p_action:'create'});if(res.error)throw res.error;if(res.data?.review_key!==r.review_key)throw Error('저장 결과 확인 필요');dialog.close();window.ksNotifySales?.();window.ksRefreshRealtime59?.();window.dispatchEvent(new Event('ks-resend-saved14134'));}catch(x){msg.textContent='등록 실패: '+x.message;register.disabled=false}};pane.append(msg,register);}
       }catch(x){pane.textContent=['42P01','PGRST205','PGRST204'].includes(x.code)?'진단 정보 DB 설정 필요 · V14.127 SQL을 실행하세요.':'진단 조회 실패: '+x.message}finally{button.disabled=false}};d.append(button,pane);
     }if(r.channel==='baemin'&&r.kind==='money'){const b=node('button','금액 검증 상세');b.type='button';const detail=node('div');b.onclick=async()=>{b.disabled=true;detail.textContent='조회 중…';try{const {data,error}=await db.from('order_review_evidence_v14104').select('order_id,ordered_at,gross,discount,total,delivery_fee,store_delivery').eq('owner_id',owner).eq('review_key',r.review_key).maybeSingle();if(error)throw error;if(!data){detail.textContent='상세 자료가 아직 전송되지 않았습니다. 원본 영수증이 매장 PC에 있으면 다음 업로드에서 확인합니다.';return}detail.replaceChildren();const diff=Number(data.total)-(Number(data.gross)-Number(data.discount));for(const [k,v] of Object.entries({'주문번호':data.order_id,'주문시간 (한국시간)':kst(data.ordered_at),'배달 유형':data.store_delivery?'가게배달 명시':'가게배달 미확인','상품금액':won(data.gross),'할인금액':won(data.discount),'고객 배달비':won(data.delivery_fee),'총결제금액':won(data.total),'상품 결제액과 총결제금액 차이':won(diff)}))detail.append(node('p',k+': '+v));detail.append(node('p',data.store_delivery&&data.delivery_fee>0&&diff===Number(data.delivery_fee)?'가게배달 금액 일치 · 중복 검증 후 자동 복구 대상':'자동 복구 조건 미충족 · 실제 영수증과 대조 필요'));}catch(x){detail.textContent=['42P01','PGRST205'].includes(x.code)?'상세 검증 DB 설치 필요 · V14.104 SQL 실행 후 조회하세요.':'조회 실패: '+x.message}finally{b.disabled=false}};d.append(b,detail)}list.append(d);}
    if(data.length===50){const more=node('button','50건 더 보기');more.type='button';more.onclick=()=>{more.disabled=true;offset+=50;page().then(()=>more.remove()).catch(()=>{offset-=50;more.disabled=false;list.append(node('p','조회 실패 · 다시 시도해 주세요.'));});};list.append(more);}
