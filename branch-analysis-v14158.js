@@ -1,4 +1,4 @@
-/* V14.158: competitor branch snapshots, on-demand only */
+/* V14.159: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -39,6 +39,15 @@
 #marketView .branch-entry .branch-card{padding:13px}
 #marketView .branch-entry h3{grid-column:1/-1}
 #marketView .branch-svg{width:100%;height:auto;display:block;margin-top:10px;overflow:visible}
+#marketView .branch-chart-wrap{position:relative;min-width:0}
+#marketView .branch-chart-tip{position:absolute;z-index:30;pointer-events:none;background:#fff;color:#172033;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 5px 18px #0f172a26;padding:12px 15px;min-width:145px;max-width:100%;white-space:nowrap;line-height:1.45;font-size:14px}
+#marketView .branch-chart-tip[hidden]{display:none!important}
+#marketView .branch-tip-name{font-size:16px;font-weight:800}
+#marketView .branch-tip-date{font-size:13px;color:#475569;margin:2px 0 3px}
+#marketView .branch-tip-value{display:block;font-size:22px;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.5px;color:#172033}
+#marketView .branch-tip-metric{font-size:12px;color:#475569;margin-top:2px}
+#marketView .branch-svg:focus-visible{outline:2px solid #3182f6;outline-offset:3px}
+
 #marketView .branch-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin:8px 0}
 #marketView .branch-legend span{display:flex;align-items:center;gap:4px}
 #marketView .branch-action{background:transparent!important;color:#3182f6!important;border:0!important;box-shadow:none!important;padding:8px 4px!important}
@@ -91,7 +100,29 @@
     const x=d=>L+(Date.parse(d)-minT)/Math.max(1,maxT-minT)*(W-L-R), y=v=>T+(1-v/maxV)*(H-T-B);
     for(let j=0;j<=4;j++){const v=maxV*j/4,yy=y(v);node('line',{x1:L,x2:W-R,y1:yy,y2:yy,stroke:'#e2e8f0'});node('text',{x:L-6,y:yy+4,'text-anchor':'end','font-size':10,fill:'#8793a4'},fmt(Math.round(v)))}
     const dateLabel=d=>new Date(d).toISOString().slice(5,10);node('text',{x:L,y:H-10,'font-size':11,fill:'#64748b'},dateLabel(minT));if(maxT!==minT)node('text',{x:W-R,y:H-10,'text-anchor':'end','font-size':11,fill:'#64748b'},dateLabel(maxT));
-    shown.forEach((a,i)=>{if(!a.length)return;node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});for(const p of a){const c=node('circle',{cx:x(p.d),cy:y(p.v),r:2.2,fill:colors[i]});const title=document.createElementNS(ns,'title');title.textContent=names[i]+' '+p.d+' '+fmt(p.v);c.append(title)}});s.append(svg);
+    const wrap=el('div','branch-chart-wrap'),tip=el('div','branch-chart-tip'),tipName=el('div','branch-tip-name'),tipDate=el('div','branch-tip-date'),tipValue=el('strong','branch-tip-value'),tipMetric=el('div','branch-tip-metric');
+    tip.hidden=true;tip.setAttribute('role','status');tip.append(tipName,tipDate,tipValue,tipMetric);
+    const targets=[];
+    shown.forEach((a,i)=>{if(!a.length)return;node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}});
+    const marker=node('circle',{cx:0,cy:0,r:5.5,fill:'white',stroke:'#3182f6','stroke-width':2.6,'pointer-events':'none',visibility:'hidden'});
+    wrap.append(svg,tip);s.append(wrap);
+    let pinned=false,active=null;
+    function hideTip(){active=null;tip.hidden=true;marker.setAttribute('visibility','hidden')}
+    function locate(t){const r=svg.getBoundingClientRect(),w=wrap.getBoundingClientRect();return {left:r.left-w.left+t.cx/W*r.width,top:r.top-w.top+t.cy/H*r.height}}
+    function showTip(t){
+      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=labels[k];
+      marker.setAttribute('cx',t.cx);marker.setAttribute('cy',t.cy);marker.setAttribute('stroke',colors[t.i]);marker.setAttribute('visibility','visible');tip.hidden=false;
+      const width=tip.offsetWidth,height=tip.offsetHeight,available=wrap.clientWidth;
+      tip.style.left=Math.max(0,Math.min(Math.max(0,available-width),p.left-width/2))+'px';
+      tip.style.top=(p.top>=height+10?p.top-height-10:p.top+12)+'px';
+    }
+    function nearest(e,limit){const r=svg.getBoundingClientRect();if(!r.width||!r.height)return null;let best=null,distance=limit;for(const t of targets){const dx=r.left+t.cx/W*r.width-e.clientX,dy=r.top+t.cy/H*r.height-e.clientY,d=Math.hypot(dx,dy);if(d<=distance){distance=d;best=t}}return best}
+    svg.addEventListener('pointermove',e=>{if(e.pointerType==='touch'||pinned)return;const t=nearest(e,22);if(t)showTip(t);else hideTip()});
+    svg.addEventListener('pointerleave',()=>{if(!pinned)hideTip()});
+    svg.addEventListener('pointerdown',e=>{const t=nearest(e,e.pointerType==='touch'?30:22);if(e.pointerType==='touch'||e.pointerType==='pen'){if(!t||(pinned&&active===t)){pinned=false;hideTip();return}pinned=true;showTip(t)}else if(t){pinned=false;showTip(t)}});
+    svg.addEventListener('pointercancel',()=>{pinned=false;hideTip()});
+    svg.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=false;hideTip();return}if(!['ArrowLeft','ArrowRight'].includes(e.key)||!targets.length)return;e.preventDefault();const sorted=[...targets].sort((a,b)=>a.cx-b.cx||a.i-b.i),idx=sorted.indexOf(active);showTip(sorted[Math.max(0,Math.min(sorted.length-1,idx<0?0:idx+(e.key==='ArrowRight'?1:-1)))])});
+    svg.addEventListener('blur',()=>{pinned=false;hideTip()});svg.setAttribute('tabindex','0');svg.setAttribute('aria-label',labels[k]+' 지점별 추이 · 좌우 방향키로 기록 확인');
     const legend=el('div','branch-legend');names.forEach((n,i)=>{const a=el('span',''),dot=el('i','dot');dot.style.background=colors[i];a.append(dot,document.createTextNode(n));legend.append(a)});s.append(legend);return s;
   }
   function periods(){let b=el('div','branch-switch');for(const [d,t] of [[7,'최근 7일'],[30,'최근 30일'],[90,'최근 90일'],[99999,'전체']]){const x=button(t,()=>{period=d;render()});x.setAttribute('aria-pressed',String(period===d));b.append(x)}return b}
