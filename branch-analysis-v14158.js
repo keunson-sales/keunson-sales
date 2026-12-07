@@ -1,4 +1,4 @@
-/* V14.165: competitor branch snapshots, on-demand only */
+/* V14.166: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -56,7 +56,13 @@
 #marketView .branch-history-row{padding:11px 0;border-bottom:1px solid #e5eaf0;font-size:13px}
 #marketView .branch-history-row .branch-line{margin:3px 0}
 #marketView .branch-save{width:100%;margin-top:14px;min-height:44px}
-#marketView .branch-est-switchers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#marketView .branch-est-switchers{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 26px;margin:16px 0 12px}
+#marketView .branch-est-choice{min-width:0;flex:0 1 auto}
+#marketView .branch-est-choice>.branch-meta{display:block;font-size:12px;font-weight:650;color:#475569;margin:0 0 5px}
+#marketView .branch-est-choice>.branch-switch{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:3px;margin:0;padding:3px;background:#f1f5f9;border-radius:10px;width:max-content;max-width:100%}
+#app #marketView .branch-est-choice>.branch-switch>button{flex:0 0 auto!important;min-width:48px;min-height:36px!important;padding:7px 12px!important;margin:0!important;border:0!important;border-radius:7px!important;font-size:13px!important;line-height:1.4!important;color:#64748b!important;background:transparent!important;white-space:nowrap}
+#app #marketView .branch-est-choice>.branch-switch>button[aria-pressed=true]{color:#3182f6!important;background:white!important;font-weight:750!important;box-shadow:0 1px 4px #17203312!important;text-decoration:none!important}
+#app #marketView .branch-est-choice>.branch-switch>button:hover{color:#3182f6!important}
 #marketView .branch-est-period{font-size:16px;font-weight:750;color:#172033;margin:14px 0 4px}
 #marketView .branch-est-output{margin-top:14px}
 #marketView .branch-est-adjust{border:1px solid #e5eaf0;border-radius:12px;padding:12px;margin:14px 0}
@@ -68,7 +74,7 @@
 #marketView .branch-est-row>.branch-line strong{font-size:22px}
 #marketView .branch-est-track{display:flex;height:18px;width:100%;background:#edf2f8;border-radius:7px;overflow:hidden}
 #marketView .branch-est-platform{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;padding:6px 0;border-bottom:1px solid #edf2f8}
-@media(max-width:700px){#marketView .branch-est-switchers{grid-template-columns:1fr;gap:2px}#marketView .branch-est-row>.branch-line strong{font-size:19px}#marketView .branch-est-period{font-size:14px}}
+@media(max-width:700px){#marketView .branch-est-switchers{flex-direction:column;align-items:stretch;gap:12px;margin:12px 0}#marketView .branch-est-choice>.branch-switch{width:100%;box-sizing:border-box}#app #marketView .branch-est-choice>.branch-switch>button{flex:1 1 0!important;min-width:0;padding:8px 5px!important;min-height:40px!important}#marketView .branch-est-row>.branch-line strong{font-size:19px}#marketView .branch-est-period{font-size:14px}}
 
 #marketView .branch-warn{color:#b45309;font-size:12px}
 @media(max-width:600px){#marketView .branch-nav button,#marketView .branch-switch button{padding:8px 3px!important;font-size:12px}#marketView .branch-card{padding:11px}#marketView .branch-grid{gap:7px}#marketView .branch-line{flex-wrap:wrap;gap:3px}#marketView .branch-line strong{font-size:16px}#marketView .branch-entry{grid-template-columns:1fr}#marketView .branch-entry .branch-card{padding:13px}#marketView .branch-entry .branch-line{flex-wrap:nowrap}#marketView .branch-bar-row{grid-template-columns:57px minmax(0,1fr) 72px;gap:6px}}
@@ -308,7 +314,7 @@
     const s=section('경쟁 지점 판매량 추정','권선점 실제 주문·상품매출 및 리뷰 순증가율 기준 · 다른 지점은 추정치');
     const choice=(label,options,selected,onchange)=>{const box=el('div','branch-est-choice');box.append(el('small','branch-meta',label));const bar=el('div','branch-switch');for(const [k,t] of options){const b=button(t,()=>onchange(k));b.setAttribute('aria-pressed',String(k===selected));bar.append(b)}box.append(bar);return box};
     const switchers=el('div','branch-est-switchers');
-    switchers.append(choice('분석 기간',[[0,'최근 기록 간격'],[7,'7일'],[30,'30일'],[90,'90일']],estimateTarget164,v=>{estimateTarget164=v;render()}),choice('권선점 환산 기준',[[30,'30일'],[60,'60일'],[90,'90일']],estimateCal164,v=>{estimateCal164=v;estimateManual164={};render()}),choice('플랫폼',[['all','전체'],['baemin','배민'],['coupang','쿠팡']],estimateMode164,v=>{estimateMode164=v;render()}));
+    switchers.append(choice('분석 기간',[[0,'최근 기록'],[7,'7일'],[30,'30일'],[90,'90일']],estimateTarget164,v=>{estimateTarget164=v;render()}),choice('권선점 환산 기준',[[30,'30일'],[60,'60일'],[90,'90일']],estimateCal164,v=>{estimateCal164=v;estimateManual164={};render()}),choice('플랫폼',[['all','전체'],['baemin','배민'],['coupang','쿠팡']],estimateMode164,v=>{estimateMode164=v;render()}));
     s.append(switchers);
     const plan=estimate164.choose(rows,estimateTarget164,estimateCal164,day(new Date()));
     if(!plan){s.append(el('p','hint','4개 지점의 배민·쿠팡 공통 리뷰 기록일이 2개 이상 필요합니다.'));return s}
