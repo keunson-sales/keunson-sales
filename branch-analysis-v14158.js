@@ -1,4 +1,4 @@
-/* V14.164: competitor branch snapshots, on-demand only */
+/* V14.165: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -42,7 +42,8 @@
 #marketView .branch-chart-wrap{position:relative;min-width:0}
 #marketView .branch-chart-tip{position:absolute;z-index:30;pointer-events:none;background:#fff;color:#172033;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 5px 18px #0f172a26;padding:12px 15px;min-width:145px;max-width:100%;white-space:nowrap;line-height:1.45;font-size:14px}
 #marketView .branch-chart-tip[hidden]{display:none!important}
-#marketView .branch-tip-name{font-size:16px;font-weight:800}
+#marketView .branch-tip-name{font-size:16px;font-weight:800;display:flex;gap:6px 12px;flex-wrap:wrap}
+#marketView .branch-tip-series{display:inline-block}
 #marketView .branch-tip-date{font-size:13px;color:#475569;margin:2px 0 3px}
 #marketView .branch-tip-value{display:block;font-size:22px;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.5px;color:#172033}
 #marketView .branch-tip-metric{font-size:12px;color:#475569;margin-top:2px}
@@ -105,7 +106,7 @@
   }
   function trend(k){
     const isOrders=k==='baemin_orders';
-    const s=section(labels[k]+' 추이',isOrders?'변경된 주문 수만 등록 · 변경 없으면 최신 배민 기록일까지 이전 수치 유지':'기록일별 마지막 관측값 · 미기록일 보간하지 않음');
+    const s=section(labels[k]+' 추이',isOrders?'변경된 주문 수만 등록 · 같은 수치는 두 색 이상의 실선으로 겹쳐 표시':'기록일별 마지막 관측값 · 미기록일 보간하지 않음');
     const series=names.map(n=>{const m=new Map();for(const r of rows)if(r.branch===n&&r[k]!=null)m.set(r.observed_date,r[k]);return [...m].map(([d,v])=>({d,v}))});
     const all=series.flat();if(!all.length){s.append(el('p','hint','표시할 기록 없음'));return s}
     const observedEnd=Math.max(...all.map(x=>Date.parse(x.d)));
@@ -129,34 +130,58 @@
     const dateLabel=d=>new Date(d).toISOString().slice(5,10);node('text',{x:L,y:H-10,'font-size':11,fill:'#64748b'},dateLabel(minT));if(maxT!==minT)node('text',{x:W-R,y:H-10,'text-anchor':'end','font-size':11,fill:'#64748b'},dateLabel(maxT));
     const wrap=el('div','branch-chart-wrap'),tip=el('div','branch-chart-tip'),tipName=el('div','branch-tip-name'),tipDate=el('div','branch-tip-date'),tipValue=el('strong','branch-tip-value'),tipMetric=el('div','branch-tip-metric');
     tip.hidden=true;tip.setAttribute('role','status');tip.append(tipName,tipDate,tipValue,tipMetric);
-    const targets=[];
-    shown.forEach((a,i)=>{
-      if(!a.length)return;
-      if(isOrders){
+    const targets=[],segments=new Map(),pointGroups=new Map(),hoverSegments=[];
+    function addSegment(i,x1,y1,x2,y2){
+      if(x1===x2&&y1===y2)return;
+      const key=[x1,y1,x2,y2].join('|'),g=segments.get(key)||{x1,y1,x2,y2,ids:[]};
+      if(!g.ids.includes(i))g.ids.push(i);segments.set(key,g);
+    }
+    // Split horizontal order segments at every change date to expose even partial overlaps.
+    if(isOrders){
+      const dates=[...new Set(shown.flatMap(a=>a.map(p=>p.d)))].sort();
+      shown.forEach((a,i)=>{
         for(let j=1;j<a.length;j++){
-          const prev=a[j-1],p=a[j];
-          const attrs={stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'};
-          node('polyline',{...attrs,points:[x(prev.d)+','+y(prev.v),x(p.d)+','+y(prev.v),x(p.d)+','+y(p.v)].join(' ')});
+          const prev=a[j-1],p=a[j],cuts=dates.filter(d=>d>=prev.d&&d<=p.d);
+          for(let q=1;q<cuts.length;q++)addSegment(i,x(cuts[q-1]),y(prev.v),x(cuts[q]),y(prev.v));
+          addSegment(i,x(p.d),y(prev.v),x(p.d),y(p.v));
         }
-      }else node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});
-      for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}
-    });
+      });
+    }else shown.forEach((a,i)=>{for(let j=1;j<a.length;j++)addSegment(i,x(a[j-1].d),y(a[j-1].v),x(a[j].d),y(a[j].v))});
+    // All strokes stay centered on the true value. Wide outer solid strokes and narrow inner
+    // solid strokes show each color, without moving the data or implying a change.
+    for(const g of segments.values()){
+      if(g.ids.length>1&&g.y1===g.y2&&isOrders)hoverSegments.push(g);
+      g.ids.forEach((i,j)=>node('line',{x1:g.x1,y1:g.y1,x2:g.x2,y2:g.y2,stroke:colors[i],'stroke-width':g.ids.length>1?2.5+3.2*(g.ids.length-1-j):i===0?3:2,'stroke-linecap':'butt','pointer-events':'none','data-overlap':g.ids.length}));
+    }
+    shown.forEach((a,i)=>{for(const p of a){const cx=x(p.d),cy=y(p.v),t={cx,cy,p,i};targets.push(t);const key=cx+'|'+cy,g=pointGroups.get(key)||[];g.push(t);pointGroups.set(key,g)}});
+    for(const group of pointGroups.values())group.forEach((t,j)=>node('circle',{cx:t.cx,cy:t.cy,r:2.6+1.7*(group.length-1-j),fill:colors[t.i],'data-overlap':group.length}));
+    function matching(t){
+      if(isOrders)return shown.flatMap((a,i)=>{const p=a.filter(p=>p.d<=t.p.d).at(-1);return p&&p.v===t.p.v?[{i,p}]:[]});
+      return (pointGroups.get(t.cx+'|'+t.cy)||[t]).map(q=>({i:q.i,p:q.p}));
+    }
     const marker=node('circle',{cx:0,cy:0,r:5.5,fill:'white',stroke:'#3182f6','stroke-width':2.6,'pointer-events':'none',visibility:'hidden'});
     wrap.append(svg,tip);s.append(wrap);
     let pinned=false,active=null;
     function hideTip(){active=null;tip.hidden=true;marker.setAttribute('visibility','hidden')}
     function locate(t){const r=svg.getBoundingClientRect(),w=wrap.getBoundingClientRect();return {left:r.left-w.left+t.cx/W*r.width,top:r.top-w.top+t.cy/H*r.height}}
     function showTip(t){
-      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=t.p.carried?'주문 수 유지 · 마지막 변경 등록 '+t.p.from:labels[k];
+      active=t;const p=locate(t),matches=matching(t);tipName.replaceChildren();for(const q of matches.length?matches:[t]){const label=el('span','branch-tip-series',names[q.i]);label.style.color=colors[q.i];tipName.append(label)}tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(isOrders?'+':'건');tipMetric.textContent=matches.length>1?'동일 수치 · '+matches.length+'개 지점':t.p.carried?'주문 수 유지 · 마지막 변경 등록 '+t.p.from:labels[k];
       marker.setAttribute('cx',t.cx);marker.setAttribute('cy',t.cy);marker.setAttribute('stroke',colors[t.i]);marker.setAttribute('visibility','visible');tip.hidden=false;
       const width=tip.offsetWidth,height=tip.offsetHeight,available=wrap.clientWidth;
       tip.style.left=Math.max(0,Math.min(Math.max(0,available-width),p.left-width/2))+'px';
       tip.style.top=(p.top>=height+10?p.top-height-10:p.top+12)+'px';
     }
-    function nearest(e,limit){const r=svg.getBoundingClientRect();if(!r.width||!r.height)return null;let best=null,distance=limit;for(const t of targets){const dx=r.left+t.cx/W*r.width-e.clientX,dy=r.top+t.cy/H*r.height-e.clientY,d=Math.hypot(dx,dy);if(d<=distance){distance=d;best=t}}return best}
+    function nearest(e,limit){const r=svg.getBoundingClientRect();if(!r.width||!r.height)return null;let best=null,distance=limit;for(const t of targets){const dx=r.left+t.cx/W*r.width-e.clientX,dy=r.top+t.cy/H*r.height-e.clientY,d=Math.hypot(dx,dy);if(d<=distance){distance=d;best=t}}
+      if(isOrders&&distance>7){const xx=(e.clientX-r.left)/r.width*W,yy=(e.clientY-r.top)/r.height*H;
+        for(const g of hoverSegments){const d=Math.abs(yy-g.y1)*r.height/H;if(xx<g.x1||xx>=g.x2||d>Math.min(distance,limit))continue;
+          const dt=Math.floor((minT+(xx-L)/(W-L-R)*(maxT-minT))/86400000)*86400000,ds=iso(dt);
+          const i=g.ids[0],p=shown[i].filter(p=>p.d<=ds).at(-1);if(!p||Math.abs(y(p.v)-g.y1)>0.001)continue;
+          best={cx:xx,cy:g.y1,p:{d:ds,v:p.v,carried:true,from:p.from||p.d},i};distance=d;
+        }
+      }return best}
     svg.addEventListener('pointermove',e=>{if(e.pointerType==='touch'||pinned)return;const t=nearest(e,22);if(t)showTip(t);else hideTip()});
     svg.addEventListener('pointerleave',()=>{if(!pinned)hideTip()});
-    svg.addEventListener('pointerdown',e=>{const t=nearest(e,e.pointerType==='touch'?30:22);if(e.pointerType==='touch'||e.pointerType==='pen'){if(!t||(pinned&&active===t)){pinned=false;hideTip();return}pinned=true;showTip(t)}else if(t){pinned=false;showTip(t)}});
+    svg.addEventListener('pointerdown',e=>{const t=nearest(e,e.pointerType==='touch'?30:22);if(e.pointerType==='touch'||e.pointerType==='pen'){if(!t||(pinned&&active&&active.p.d===t.p.d&&active.p.v===t.p.v&&active.i===t.i)){pinned=false;hideTip();return}pinned=true;showTip(t)}else if(t){pinned=false;showTip(t)}});
     svg.addEventListener('pointercancel',()=>{pinned=false;hideTip()});
     svg.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=false;hideTip();return}if(!['ArrowLeft','ArrowRight'].includes(e.key)||!targets.length)return;e.preventDefault();const sorted=[...targets].sort((a,b)=>a.cx-b.cx||a.i-b.i),idx=sorted.indexOf(active);showTip(sorted[Math.max(0,Math.min(sorted.length-1,idx<0?0:idx+(e.key==='ArrowRight'?1:-1)))])});
     svg.addEventListener('blur',()=>{pinned=false;hideTip()});svg.setAttribute('tabindex','0');svg.setAttribute('aria-label',labels[k]+' 지점별 추이 · 좌우 방향키로 기록 확인');
