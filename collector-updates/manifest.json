@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "generation": 17,
-  "version": "1.25.0",
-  "source_commit": "653b157e5b0be3b839dca08e338fc0e7d2a381d9",
+  "generation": 18,
+  "version": "1.26.0",
+  "source_commit": "af5be0acbd47a9801cfe155db6b40a1ea90110f0",
   "files": [
     {
       "name": "KeunsonCapture_V1_3.py",
-      "path": "collector-updates/releases/0017/KeunsonCapture_V1_3.py",
+      "path": "collector-updates/releases/0018/KeunsonCapture_V1_3.py",
       "size": 18022,
       "sha256": "4341c66f5f12688b5b0d7e73fb6de6eef890c1093b400c2de09cf04fd1dff28a"
     },
     {
       "name": "KeunsonUpload_V1_7.py",
-      "path": "collector-updates/releases/0017/KeunsonUpload_V1_7.py",
-      "size": 115393,
-      "sha256": "03601b18a3897085e9c806b2f294fa20228d33ac7813c9d17a86eda246aacf63"
+      "path": "collector-updates/releases/0018/KeunsonUpload_V1_7.py",
+      "size": 119454,
+      "sha256": "996078d7fd7b001fc4903ec90fadede478024dabe2445ba10a7e97d5e2b3b8a4"
     }
   ]
 }
