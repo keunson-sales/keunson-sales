@@ -1,8 +1,8 @@
-/* V14.166: competitor branch snapshots, on-demand only */
+/* V14.167: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
-  const db=()=>window.__ksSharedDb, table='branch_snapshots_v14156', names=['권선점','인계점','아주대점','망포점'], colors=['#3182f6','#16a34a','#a855f7','#e89120'];
+  const db=()=>window.__ksSharedDb, table='branch_snapshots_v14156', snapshotFields167='id,branch,observed_date,observed_at,source_order,source_key,baemin_reviews,coupang_reviews,baemin_orders,note', names=['권선점','인계점','아주대점','망포점'], colors=['#3182f6','#16a34a','#a855f7','#e89120'];
   const labels={baemin_orders:'배민 최근 6개월 주문',baemin_reviews:'배민 전체 리뷰',coupang_reviews:'쿠팡 전체 리뷰'};
   const fmt=v=>v==null?'—':Number(v).toLocaleString('ko-KR');
   const val=(r,k)=>r?fmt(r[k])+(k==='baemin_orders'?'+':'건'):'—';
@@ -92,6 +92,9 @@
     return {start,end,days,results};
   }
   function setStatus(t,error=false){status.textContent=t;status.classList.toggle('error',error)}
+  function sortSnapshots167(a,b){return a.observed_date.localeCompare(b.observed_date)||String(a.observed_at||'').localeCompare(String(b.observed_at||''))||Number(a.source_order||0)-Number(b.source_order||0)||String(a.id).localeCompare(String(b.id))}
+  function syncSnapshotStatus167(){setStatus('기록 '+fmt(rows.length)+'건 · 최신 자료 '+(rows.at(-1)?.observed_date||'없음')+(writable?'':' · 조회 전용'))}
+  function applySnapshots167(added=[],removed=[]){const map=new Map(rows.map(r=>[r.id,r]));for(const id of removed)map.delete(id);for(const r of added)map.set(r.id,r);rows=[...map.values()].sort(sortSnapshots167);estimateRequest164++;render();syncSnapshotStatus167()}
   function recentCards(keys){
     const s=section('지점별 최신 기록','각 지점의 최근 확인 수치이며 기록일이 다를 수 있습니다.');const grid=el('div','branch-grid');
     for(const [i,n] of names.entries()){
@@ -199,7 +202,7 @@
     for(const r of rows.slice().reverse().filter(r=>platform==='baemin'?(r.baemin_reviews!=null||r.baemin_orders!=null):r.coupang_reviews!=null).slice(0,40)){
       const a=el('div','branch-history-row'),line=el('div','branch-line'),keys=platform==='baemin'?['baemin_reviews','baemin_orders']:['coupang_reviews'];line.append(el('strong','',r.branch),el('span','branch-meta',stamp(r)));a.append(line,el('div','',keys.filter(k=>r[k]!=null).map(k=>labels[k]+' '+val(r,k)).join(' · ')));
       if(r.note)a.append(el('p','branch-warn',r.note));
-      if(writable&&r.observed_at&&!r.source_key)a.append(button('이 기록 삭제',async()=>{if(saving||!confirm(stamp(r)+' '+r.branch+' 기록을 삭제할까요?'))return;saving=true;try{const {error}=await db().from(table).delete().eq('id',r.id).eq('user_id',owner);if(error)throw error;await load(true)}catch(e){setStatus('삭제 실패: '+e.message,true)}finally{saving=false}},'branch-action'));
+      if(writable&&r.observed_at&&!r.source_key)a.append(button('이 기록 삭제',async()=>{if(saving||flight||!confirm(stamp(r)+' '+r.branch+' 기록을 삭제할까요?'))return;const g=generation,uid=owner;saving=true;try{const {data,error}=await db().from(table).delete().eq('id',r.id).eq('user_id',uid).select('id');if(error)throw error;if(g!==generation||uid!==owner)return;if(!data?.some(x=>x.id===r.id)){setStatus('삭제 확인 필요 · 기록 새로고침 후 확인하세요.',true);return}applySnapshots167([], [r.id]);}catch(e){if(g===generation)setStatus('삭제 실패: '+e.message,true)}finally{saving=false;const b=body.querySelector('.branch-save');if(b)b.disabled=!writable}},'branch-action'));
       list.append(a)
     }s.append(list);return s;
   }
@@ -219,7 +222,7 @@
     if(platform==='baemin')form.append(el('p','hint','6개월 주문 수가 13,000+로 바뀌었다면 13000만 입력하세요. 변경이 없으면 공란으로 두면 됩니다.'));
     const save=el('button','branch-save',writable?'현재 수치 저장':'조회 전용 계정');save.type='submit';save.disabled=!writable||saving;form.append(save);
     form.onsubmit=async e=>{
-      e.preventDefault();if(saving||!writable||!owner)return;
+      e.preventDefault();if(saving||flight||!writable||!owner)return;
       const map=new Map(),now=new Date(),when=now.toISOString(),date=day(now);
       for(const {n,k,inp} of inputs){if(!inp.value.trim())continue;const v=Number(inp.value.replace(/,/g,''));if(!Number.isSafeInteger(v)||v<0||v>2147483647){setStatus(n+' 입력값을 확인하세요.',true);return}
         const prev=latest(n,k);
@@ -229,9 +232,11 @@
       }
       if(!map.size){setStatus('새로 기록할 값을 입력하세요.',true);return}
       if([...map.values()].some(r=>r.note)&&!confirm('직전보다 감소한 리뷰 수가 있습니다. 현재 앱의 표시값이 맞으면 확인을 누르세요.'))return;
-      saving=true;save.disabled=true;setStatus('저장 중…');try{
-        const {error}=await db().from(table).insert([...map.values()]);if(error)throw error;
-        const count=map.size;await load(true);setStatus(count+'개 지점 저장 완료 · '+new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}));
+      const g=generation,uid=owner;saving=true;save.disabled=true;setStatus('저장 중…');try{
+        const {data,error}=await db().from(table).insert([...map.values()]).select(snapshotFields167);if(error)throw error;
+        if(g!==generation||uid!==owner)return;
+        if(!data||data.length!==map.size){for(const {inp} of inputs)inp.value='';setStatus('저장 응답 확인 필요 · 중복 입력하지 말고 기록 새로고침 후 확인하세요.',true);return}
+        applySnapshots167(data);setStatus(data.length+'개 지점 저장 완료 · '+new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}));
       }catch(e){setStatus('저장 실패: '+e.message,true)}finally{saving=false;save.disabled=!writable;if(body.contains(save))save.disabled=!writable;else{const b=body.querySelector('.branch-save');if(b)b.disabled=!writable}}
     };s.append(form);return s;
   }
@@ -365,8 +370,8 @@
   function render(){
     for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.branchTab===tab));
     body.replaceChildren();if(!ready){body.append(el('p','hint','자료 조회 후 사용할 수 있습니다.'));return}
-    if(tab==='input'){body.append(input(),history());return}
-    if(tab==='estimate'){body.append(estimatePanel164());return}
+    if(tab==='input'){body.append(input(),history(),button('기록 새로고침',()=>load(true),'branch-action'));return}
+    if(tab==='estimate'){body.append(estimatePanel164(),button('자료 새로고침',()=>load(true),'branch-action'));return}
     const keys=tab==='all'?['baemin_orders','baemin_reviews','coupang_reviews']:tab==='baemin'?['baemin_orders','baemin_reviews']:['coupang_reviews'];
     body.append(recentCards(keys),periods());
     if(tab==='all'||tab==='baemin')body.append(barChart('baemin_orders'));
@@ -376,15 +381,15 @@
     body.append(button('기록 새로고침',()=>load(true),'branch-action'));
   }
   async function load(force=false){
-    if(flight)return flight;if(ready&&!force)return;
+    if(flight)return flight;if(saving||ready&&!force)return;
     const g=generation;
     flight=(async()=>{setStatus('지점 자료 조회 중…');try{
       const client=db();if(!client)throw Error('로그인 초기화 후 다시 열어주세요.');
       if(!authHook){authHook=true;client.auth.onAuthStateChange((event,session)=>{if(!session||event==='SIGNED_OUT'){generation++;resetEstimate164();ready=false;owner=null;writable=false;rows=[];body.replaceChildren();setStatus('로그인 후 조회할 수 있습니다.')}})}
       const {data:{session},error:authError}=await client.auth.getSession();if(authError)throw authError;if(!session)throw Error('로그인이 필요합니다.');
       const {data:uid,error:ownerError}=await client.rpc('store_owner_id');if(ownerError||!uid)throw ownerError||Error('조회 권한 없음');
-      const all=[];for(let i=0;;i+=1000){const {data,error}=await client.from(table).select('id,branch,observed_date,observed_at,source_order,source_key,baemin_reviews,coupang_reviews,baemin_orders,note').eq('user_id',uid).order('observed_date',{ascending:true}).order('observed_at',{ascending:true,nullsFirst:true}).order('source_order').order('id').range(i,i+999);if(error)throw error;all.push(...data);if(data.length<1000)break}
-      if(g!==generation)return;resetEstimate164();rows=all;owner=uid;writable=session.user.id===uid;ready=true;render();setStatus('기록 '+fmt(rows.length)+'건 · 최신 자료 '+(rows.at(-1)?.observed_date||'없음')+(writable?'':' · 조회 전용'));
+      const all=[];for(let i=0;;i+=1000){const {data,error}=await client.from(table).select(snapshotFields167).eq('user_id',uid).order('observed_date',{ascending:true}).order('observed_at',{ascending:true,nullsFirst:true}).order('source_order').order('id').range(i,i+999);if(error)throw error;all.push(...data);if(data.length<1000)break}
+      if(g!==generation)return;resetEstimate164();rows=all;owner=uid;writable=session.user.id===uid;ready=true;render();syncSnapshotStatus167();
     }catch(e){if(g===generation)setStatus('조회 실패: '+e.message,true)}})();
     try{await flight}finally{flight=null}
   }
