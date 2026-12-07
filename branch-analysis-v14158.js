@@ -1,4 +1,4 @@
-/* V14.161: competitor branch snapshots, on-demand only */
+/* V14.164: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -16,7 +16,7 @@
   status.setAttribute('role','status');
   root.replaceChildren(nav,status,body);
   function select(k){tab=k;render()}
-  for(const [k,t] of [['all','종합분석'],['baemin','배민 분석'],['coupang','쿠팡 분석'],['input','데이터 입력']]){const b=button(t,()=>select(k));b.dataset.branchTab=k;nav.append(b)}
+  for(const [k,t] of [['all','종합분석'],['baemin','배민 분석'],['coupang','쿠팡 분석'],['estimate','판매량 추정'],['input','데이터 입력']]){const b=button(t,()=>select(k));b.dataset.branchTab=k;nav.append(b)}
   const style=el('style');style.textContent=`
 #marketView .branch-status{margin:8px 2px 14px;line-height:1.5}
 #marketView .branch-nav{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
@@ -55,6 +55,20 @@
 #marketView .branch-history-row{padding:11px 0;border-bottom:1px solid #e5eaf0;font-size:13px}
 #marketView .branch-history-row .branch-line{margin:3px 0}
 #marketView .branch-save{width:100%;margin-top:14px;min-height:44px}
+#marketView .branch-est-switchers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#marketView .branch-est-period{font-size:16px;font-weight:750;color:#172033;margin:14px 0 4px}
+#marketView .branch-est-output{margin-top:14px}
+#marketView .branch-est-adjust{border:1px solid #e5eaf0;border-radius:12px;padding:12px;margin:14px 0}
+#marketView .branch-est-adjust summary{font-size:14px;font-weight:650;cursor:pointer;margin-bottom:8px;color:#3182f6}
+#marketView .branch-est-adjust input{font-size:16px;margin:3px 0 8px}
+#marketView .branch-est-ranking h3{font-size:16px;margin:18px 0 10px}
+#marketView .branch-est-row{margin:9px 0}
+#marketView .branch-est-row>.branch-line{margin:0 0 10px}
+#marketView .branch-est-row>.branch-line strong{font-size:22px}
+#marketView .branch-est-track{display:flex;height:18px;width:100%;background:#edf2f8;border-radius:7px;overflow:hidden}
+#marketView .branch-est-platform{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;padding:6px 0;border-bottom:1px solid #edf2f8}
+@media(max-width:700px){#marketView .branch-est-switchers{grid-template-columns:1fr;gap:2px}#marketView .branch-est-row>.branch-line strong{font-size:19px}#marketView .branch-est-period{font-size:14px}}
+
 #marketView .branch-warn{color:#b45309;font-size:12px}
 @media(max-width:600px){#marketView .branch-nav button,#marketView .branch-switch button{padding:8px 3px!important;font-size:12px}#marketView .branch-card{padding:11px}#marketView .branch-grid{gap:7px}#marketView .branch-line{flex-wrap:wrap;gap:3px}#marketView .branch-line strong{font-size:16px}#marketView .branch-entry{grid-template-columns:1fr}#marketView .branch-entry .branch-card{padding:13px}#marketView .branch-entry .branch-line{flex-wrap:nowrap}#marketView .branch-bar-row{grid-template-columns:57px minmax(0,1fr) 72px;gap:6px}}
 `; document.head.append(style);
@@ -190,16 +204,144 @@
       }catch(e){setStatus('저장 실패: '+e.message,true)}finally{saving=false;save.disabled=!writable;if(body.contains(save))save.disabled=!writable;else{const b=body.querySelector('.branch-save');if(b)b.disabled=!writable}}
     };s.append(form);return s;
   }
+  const estimate164=(function salesEstimateModule(){
+  const channels=[{id:'baemin',key:'baemin_reviews',name:'배민',color:'#0d9488'},{id:'coupang',key:'coupang_reviews',name:'쿠팡',color:'#3182f6'}];
+  const names=['권선점','인계점','아주대점','망포점'];
+  const dateShift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+  const dayDiff=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000);
+  function snapshots(rows){
+    const m=new Map();
+    for(const r of rows){for(const c of channels){if(r[c.key]==null)continue;const v=Number(r[c.key]);if(!Number.isFinite(v)||v<0)continue; m.set([r.branch,r.observed_date,c.id].join('|'),v)}}
+    const days=[...new Set(rows.map(r=>r.observed_date))].filter(d=>names.every(n=>channels.every(c=>m.has([n,d,c.id].join('|'))))).sort();
+    const value=(n,d,c)=>m.get([n,d,c].join('|'));
+    return {days,value};
+  }
+  function choose(rows,targetDays,calDays,today){
+    const snap=snapshots(rows),days=snap.days.filter(d=>d<=today);
+    const end=days.at(-1);if(!end)return null;
+    const earlier=days.filter(d=>d<end);if(!earlier.length)return null;
+    const before=n=>earlier.filter(d=>d<=dateShift(end,-n)).at(-1);
+    const start=targetDays===0?earlier.at(-1):before(targetDays)||earlier[0];
+    const calStart=before(calDays)||earlier[0];
+    return {start,end,calStart,from:start<calStart?start:calStart,to:dateShift(end,-1),snap,targetDays:dayDiff(start,end),calDays:dayDiff(calStart,end)};
+  }
+  function summarize(rows,start,end,channel){
+    const selected=rows.filter(r=>r.channel===channel&&r.sale_date>=start&&r.sale_date<end);
+    const dates=new Set(),days=dayDiff(start,end);let orders=0,sales=0,invalid=false;
+    for(const r of selected){
+      if(dates.has(r.sale_date)||r.orders==null||r.sales==null){invalid=true;continue}
+      const rawOrders=Number(r.orders),rawSales=Number(r.sales);
+      const o=rawOrders-Number(r._recookBillCount14103||0)-Number(r._nonDemandOrders14136||0);
+      const a=rawSales-Number(r._recookGross14102||0)-Number(r._nonDemandGross14136||0)-Number(r._deliveryFee14109||0);
+      if(!Number.isFinite(o)||!Number.isFinite(a)||o<0||a<0){invalid=true;continue}
+      dates.add(r.sale_date);orders+=o;sales+=a;
+    }
+    return {orders,sales,days,covered:dates.size,complete:!invalid&&dates.size===days};
+  }
+  function analyze(plan,rows){
+    const data=channels.map(c=>{
+      const cal=summarize(rows,plan.calStart,plan.end,c.id),actual=summarize(rows,plan.start,plan.end,c.id);
+      const delta=n=>plan.snap.value(n,plan.end,c.id)-plan.snap.value(n,plan.start,c.id);
+      const reviews=plan.snap.value(names[0],plan.end,c.id)-plan.snap.value(names[0],plan.calStart,c.id);
+      const rate=cal.complete&&plan.calDays>=14&&cal.orders>=100&&reviews>=10&&reviews<=cal.orders?reviews/cal.orders:null;
+      const aov=rate&&cal.sales>0?cal.sales/cal.orders:null;
+      return {...c,cal,actual,delta,reviews,rate,aov};
+    });return data;
+  }
+  function estimate(data,n,manual={}){
+    return data.map(c=>{
+      const reviews=c.delta(n);
+      const rate=manual[c.id]?.rate??c.rate,aov=manual[c.id]?.aov??c.aov;
+      if(n===names[0])return {...c,reviews,orders:c.actual.complete?c.actual.orders:null,sales:c.actual.complete?c.actual.sales:null,low:null,high:null,actualFlag:true};
+      if(!Number.isFinite(reviews)||reviews<0||!(rate>0&&rate<=1&&aov>0))return {...c,reviews,orders:null,sales:null,low:null,high:null,actualFlag:false};
+      const orders=reviews/rate,sales=orders*aov;
+      return {...c,reviews,orders,sales,low:reviews/Math.min(1,rate*1.2)*aov*.9,high:reviews/(rate*.8)*aov*1.1,actualFlag:false};
+    });
+  }
+  return {channels,names,choose,summarize,analyze,estimate,dateShift,dayDiff};
+})();
+
+  let estimateTarget164=0,estimateCal164=60,estimateCache164=null,estimateRequest164=0,estimateManual164={},estimateMode164='all';
+  function resetEstimate164(){estimateCache164=null;estimateManual164={};estimateRequest164++}
+  async function estimateSales164(plan){
+    const client=db(),uid=owner;
+    if(!client||!uid||typeof window.ksMergeSales45!=='function')throw Error('통합 매출 기능을 불러오지 못했습니다.');
+    const cached=estimateCache164;
+    if(cached&&cached.owner===uid&&cached.from<=plan.from&&cached.to>=plan.to&&cached.expires>Date.now())return cached.flight;
+    const entry={owner:uid,from:plan.from,to:plan.to,expires:Date.now()+270000};
+    entry.flight=(async()=>{
+      const manual=[];
+      for(let i=0;i<10000;i+=500){
+        const {data,error}=await client.from('daily_sales').select('sale_date,channel,sales,orders,notes').eq('user_id',uid).in('channel',['baemin','coupang']).gte('sale_date',plan.from).lte('sale_date',plan.to).order('sale_date').order('channel').range(i,i+499);
+        if(error)throw error;manual.push(...(data||[]));if(!data||data.length<500)break;if(i===9500)throw Error('매출 조회 범위 초과');
+      }
+      return window.ksMergeSales45(client,uid,manual,plan.from,plan.to);
+    })();
+    estimateCache164=entry;entry.flight.catch(()=>{if(estimateCache164===entry)estimateCache164=null});return entry.flight;
+  }
+  function estimatePanel164(){
+    const s=section('경쟁 지점 판매량 추정','권선점 실제 주문·상품매출 및 리뷰 순증가율 기준 · 다른 지점은 추정치');
+    const choice=(label,options,selected,onchange)=>{const box=el('div','branch-est-choice');box.append(el('small','branch-meta',label));const bar=el('div','branch-switch');for(const [k,t] of options){const b=button(t,()=>onchange(k));b.setAttribute('aria-pressed',String(k===selected));bar.append(b)}box.append(bar);return box};
+    const switchers=el('div','branch-est-switchers');
+    switchers.append(choice('분석 기간',[[0,'최근 기록 간격'],[7,'7일'],[30,'30일'],[90,'90일']],estimateTarget164,v=>{estimateTarget164=v;render()}),choice('권선점 환산 기준',[[30,'30일'],[60,'60일'],[90,'90일']],estimateCal164,v=>{estimateCal164=v;estimateManual164={};render()}),choice('플랫폼',[['all','전체'],['baemin','배민'],['coupang','쿠팡']],estimateMode164,v=>{estimateMode164=v;render()}));
+    s.append(switchers);
+    const plan=estimate164.choose(rows,estimateTarget164,estimateCal164,day(new Date()));
+    if(!plan){s.append(el('p','hint','4개 지점의 배민·쿠팡 공통 리뷰 기록일이 2개 이상 필요합니다.'));return s}
+    s.append(el('p','branch-est-period','리뷰 비교 '+plan.start+' ~ '+plan.end+' ('+plan.targetDays+'일)'));
+    s.append(el('p','hint','매출 비교 '+plan.start+' ~ '+plan.to+' · 환산 기준 '+plan.calStart+' ~ '+plan.end+' ('+plan.calDays+'일) · 입력 시각 차이와 당일 미완료 매출을 고려해 종료일 매출은 제외합니다. 요청 기간과 정확히 일치하는 기록이 없으면 이전 공통 기록일을 사용합니다.'));
+    const output=el('div','branch-est-output'),msg=el('p','hint','권선점 실제 매출 자료 조회 중…');output.append(msg);s.append(output);
+    const req=++estimateRequest164,uid=owner;
+    estimateSales164(plan).then(raw=>{
+      if(req!==estimateRequest164||owner!==uid||tab!=='estimate')return;
+      const data=estimate164.analyze(plan,raw);
+      const draw=()=>{
+        output.replaceChildren();
+        const active=data.filter(c=>estimateMode164==='all'||c.id===estimateMode164);
+        const grid=el('div','branch-grid');
+        for(const c of active){
+          const card=el('div','branch-card');const h=el('h3','',c.name+' 환산 기준');h.style.color=c.color;card.append(h);
+          const metrics=[['리뷰 순증가율',c.rate==null?'—':(c.rate*100).toFixed(2)+'%'],['평균 객단가',c.aov==null?'—':fmt(Math.round(c.aov))+'원'],['실제 주문',c.cal.complete?fmt(c.cal.orders)+'건':'자료 부족'],['리뷰 순증가',fmt(c.reviews)+'건'],['리뷰 1건당 환산 매출',c.aov&&c.rate?fmt(Math.round(c.aov/c.rate))+'원':'—']];
+          for(const [k,v] of metrics){const l=el('div','branch-line');l.append(el('span','',k),el('strong','',v));card.append(l)}
+          card.append(el('p','branch-meta','매출 자료 '+c.cal.covered+'/'+c.cal.days+'일 확인'));
+          if(!c.rate||!c.aov)card.append(el('p','branch-warn','표본 또는 매출 자료 부족: 자동 추정하지 않습니다. (최소 14일·주문 100건·순증 리뷰 10건)'));
+          grid.append(card);
+        }output.append(grid);
+        const detail=el('details','branch-est-adjust');detail.open=Object.keys(estimateManual164).length>0;detail.append(el('summary','','환산 조건 직접 변경 · 시뮬레이션'));
+        const manualGrid=el('div','branch-grid'),fields=[];
+        for(const c of active){const box=el('div','branch-card');box.append(el('h3','',c.name));for(const [k,label,value] of [['rate','리뷰 증가율 (%)',estimateManual164[c.id]?.rate!=null?estimateManual164[c.id].rate*100:c.rate==null?'':(c.rate*100).toFixed(2)],['aov','객단가 (원)',estimateManual164[c.id]?.aov??(c.aov==null?'':Math.round(c.aov))]]){const lab=el('label','',label),input=el('input','');input.type='number';input.min='0';input.step=k==='rate'?'0.01':'1';input.inputMode='decimal';input.value=String(value);lab.append(input);box.append(lab);fields.push({c,k,input})}manualGrid.append(box)}
+        detail.append(manualGrid);
+        const actions=el('div','branch-switch');actions.append(button('조건 적용',()=>{const next={...estimateManual164};for(const {c,k,input} of fields){const n=Number(input.value);if(!input.value||!Number.isFinite(n)||n<=0||k==='rate'&&n>100){notice.textContent='리뷰 증가율은 0 초과 100% 이하, 객단가는 0원 초과로 입력하세요.';return}next[c.id]={...next[c.id],[k]:k==='rate'?n/100:n}}estimateManual164=next;draw()},'branch-action'),button('실측 기준 복원',()=>{estimateManual164={};draw()},'branch-action'));
+        const notice=el('p','branch-warn','');detail.append(actions,notice);output.append(detail);
+        const rows164=estimate164.names.map(n=>{const parts=estimate164.estimate(data,n,estimateManual164).filter(c=>estimateMode164==='all'||c.id===estimateMode164);const complete=parts.every(c=>c.orders!=null&&c.sales!=null);return {n,parts,orders:complete?parts.reduce((a,c)=>a+c.orders,0):null,sales:complete?parts.reduce((a,c)=>a+c.sales,0):null,low:complete&&n!=='권선점'?parts.reduce((a,c)=>a+c.low,0):null,high:complete&&n!=='권선점'?parts.reduce((a,c)=>a+c.high,0):null}});
+        rows164.sort((a,b)=>(b.sales??-1)-(a.sales??-1));
+        const ranking=el('div','branch-est-ranking');ranking.append(el('h3','','지점별 '+(estimateMode164==='all'?'배민+쿠팡':active[0].name)+' 상품매출 비교'));
+        if(Object.keys(estimateManual164).length)ranking.append(el('p','branch-warn','직접 변경한 환산 조건 적용 중 · 경쟁점 추정치만 변경'));
+        const max=Math.max(1,...rows164.map(r=>r.sales||0));
+        for(const [i,r] of rows164.entries()){
+          const box=el('div','branch-card branch-est-row'+(r.n==='권선점'?' branch-own':''));
+          const title=el('div','branch-line');title.append(el('span','',r.n+(r.n==='권선점'?' · 실제':' · 추정')),el('strong','',r.sales==null?'자료 부족':fmt(Math.round(r.sales/10000))+'만원'));box.append(title);
+          if(r.sales!=null){const track=el('div','branch-est-track');for(const c of r.parts){const b=el('div','');b.style.cssText='height:100%;background:'+c.color+';width:'+Math.max(0,c.sales/max*100)+'%';track.append(b)}box.append(track,el('p','branch-meta','주문 '+fmt(Math.round(r.orders))+'건'+(r.low!=null?' · 매출 시나리오 '+fmt(Math.round(r.low/10000))+'~'+fmt(Math.round(r.high/10000))+'만원':'')))}
+          for(const c of r.parts){const line=el('div','branch-est-platform');line.append(el('span','',c.name+' · 리뷰 '+(c.reviews>=0?'+':'')+fmt(c.reviews)+'건'),el('span','',c.sales==null?'추정 불가':fmt(Math.round(c.orders))+'건 / '+fmt(Math.round(c.sales/10000))+'만원'));box.append(line)}
+          if(estimateMode164!=='coupang'){const o=rows.filter(x=>x.branch===r.n&&x.baemin_orders!=null&&x.observed_date<=plan.end).at(-1);box.append(el('p','branch-meta','배민 6개월 표시 주문 '+(o?fmt(o.baemin_orders)+'+ · '+o.observed_date+' 등록':'자료 없음')+' (비교 참고값)'))}
+          ranking.append(box);
+        }
+        output.append(ranking,el('p','hint','추정 주문 = 리뷰 순증가 ÷ 권선점 리뷰 순증가율 · 추정 상품매출 = 추정 주문 × 권선점 평균 객단가. 권선점은 실제 완료일 고객 주문·상품매출(재조리 보전 및 별도 배달비 제외)입니다. 추정 범위는 리뷰율 ±20%, 객단가 ±10%의 가정 시나리오이며 통계적 신뢰구간이 아닙니다. 리뷰 삭제·작성 지연·이벤트·지점별 객단가 차이가 있어 실제 경쟁점 매출과 다를 수 있습니다. 6개월 주문은 이동 집계 표시 하한으로 실제 기간 주문을 검증하는 수치가 아닙니다.'));
+      };
+      draw();
+    }).catch(e=>{if(req===estimateRequest164&&tab==='estimate')msg.textContent='매출 조회 실패: '+e.message});
+    return s;
+  }
   function render(){
     for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.branchTab===tab));
     body.replaceChildren();if(!ready){body.append(el('p','hint','자료 조회 후 사용할 수 있습니다.'));return}
     if(tab==='input'){body.append(input(),history());return}
+    if(tab==='estimate'){body.append(estimatePanel164());return}
     const keys=tab==='all'?['baemin_orders','baemin_reviews','coupang_reviews']:tab==='baemin'?['baemin_orders','baemin_reviews']:['coupang_reviews'];
     body.append(recentCards(keys),periods());
     if(tab==='all'||tab==='baemin')body.append(barChart('baemin_orders'));
     for(const k of keys.filter(k=>k!=='baemin_orders'))body.append(barChart(k,true),trend(k));
     if(tab==='baemin')body.append(trend('baemin_orders'));
-    body.append(el('p','hint','리뷰 순증감은 삭제·표시 정책 변경도 포함한 관측 차이입니다. 실제 주문 수나 매출로 환산하지 않습니다. 과거 망포점 8/11 급증과 9/1 중복 날짜 기록은 원본대로 유지했습니다.'));
+    body.append(el('p','hint','리뷰 순증감은 삭제·표시 정책 변경도 포함한 관측 차이입니다. 판매량 추정 탭에서 권선점 실측 기준으로 별도 환산합니다. 과거 망포점 8/11 급증과 9/1 중복 날짜 기록은 원본대로 유지했습니다.'));
     body.append(button('기록 새로고침',()=>load(true),'branch-action'));
   }
   async function load(force=false){
@@ -207,11 +349,11 @@
     const g=generation;
     flight=(async()=>{setStatus('지점 자료 조회 중…');try{
       const client=db();if(!client)throw Error('로그인 초기화 후 다시 열어주세요.');
-      if(!authHook){authHook=true;client.auth.onAuthStateChange((event,session)=>{if(!session||event==='SIGNED_OUT'){generation++;ready=false;owner=null;writable=false;rows=[];body.replaceChildren();setStatus('로그인 후 조회할 수 있습니다.')}})}
+      if(!authHook){authHook=true;client.auth.onAuthStateChange((event,session)=>{if(!session||event==='SIGNED_OUT'){generation++;resetEstimate164();ready=false;owner=null;writable=false;rows=[];body.replaceChildren();setStatus('로그인 후 조회할 수 있습니다.')}})}
       const {data:{session},error:authError}=await client.auth.getSession();if(authError)throw authError;if(!session)throw Error('로그인이 필요합니다.');
       const {data:uid,error:ownerError}=await client.rpc('store_owner_id');if(ownerError||!uid)throw ownerError||Error('조회 권한 없음');
       const all=[];for(let i=0;;i+=1000){const {data,error}=await client.from(table).select('id,branch,observed_date,observed_at,source_order,source_key,baemin_reviews,coupang_reviews,baemin_orders,note').eq('user_id',uid).order('observed_date',{ascending:true}).order('observed_at',{ascending:true,nullsFirst:true}).order('source_order').order('id').range(i,i+999);if(error)throw error;all.push(...data);if(data.length<1000)break}
-      if(g!==generation)return;rows=all;owner=uid;writable=session.user.id===uid;ready=true;render();setStatus('기록 '+fmt(rows.length)+'건 · 최신 자료 '+(rows.at(-1)?.observed_date||'없음')+(writable?'':' · 조회 전용'));
+      if(g!==generation)return;resetEstimate164();rows=all;owner=uid;writable=session.user.id===uid;ready=true;render();setStatus('기록 '+fmt(rows.length)+'건 · 최신 자료 '+(rows.at(-1)?.observed_date||'없음')+(writable?'':' · 조회 전용'));
     }catch(e){if(g===generation)setStatus('조회 실패: '+e.message,true)}})();
     try{await flight}finally{flight=null}
   }
