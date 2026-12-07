@@ -1,4 +1,4 @@
-/* V14.159: competitor branch snapshots, on-demand only */
+/* V14.160: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -90,11 +90,24 @@
     return s;
   }
   function trend(k){
-    const s=section(labels[k]+' 추이','기록일별 마지막 관측값 · 미기록일 보간하지 않음');
+    const isOrders=k==='baemin_orders';
+    const s=section(labels[k]+' 추이',isOrders?'실선·점: 실제 등록값 · 점선: 마지막 등록값 유지(재확인 미기록)':'기록일별 마지막 관측값 · 미기록일 보간하지 않음');
     const series=names.map(n=>{const m=new Map();for(const r of rows)if(r.branch===n&&r[k]!=null)m.set(r.observed_date,r[k]);return [...m].map(([d,v])=>({d,v}))});
-    const all=series.flat(), end=Math.max(...all.map(x=>Date.parse(x.d))),start=period===99999?Math.min(...all.map(x=>Date.parse(x.d))):end-period*86400000;
-    const shown=series.map(a=>a.filter(x=>Date.parse(x.d)>=start)), pts=shown.flat();if(!pts.length){s.append(el('p','hint','표시할 기록 없음'));return s}
-    const minT=Math.min(...pts.map(x=>Date.parse(x.d))),maxT=Math.max(...pts.map(x=>Date.parse(x.d))),maxV=Math.max(1,...pts.map(x=>x.v));
+    const all=series.flat();if(!all.length){s.append(el('p','hint','표시할 기록 없음'));return s}
+    const observedEnd=Math.max(...all.map(x=>Date.parse(x.d)));
+    const end=isOrders?Math.max(observedEnd,...rows.filter(r=>r.baemin_reviews!=null||r.baemin_orders!=null).map(r=>Date.parse(r.observed_date))):observedEnd;
+    const earliest=Math.min(...all.map(x=>Date.parse(x.d))),start=period===99999?earliest:Math.max(earliest,end-period*86400000);
+    const iso=t=>new Date(t).toISOString().slice(0,10);
+    const shown=series.map(a=>{
+      const inRange=a.filter(x=>Date.parse(x.d)>=start&&Date.parse(x.d)<=end);
+      if(!isOrders)return inRange;
+      const prior=a.filter(x=>Date.parse(x.d)<start).at(-1);
+      if(prior&&(!inRange.length||Date.parse(inRange[0].d)>start))inRange.unshift({d:iso(start),v:prior.v,carried:true,from:prior.d});
+      const last=inRange.at(-1);
+      if(last&&Date.parse(last.d)<end)inRange.push({d:iso(end),v:last.v,carried:true,from:last.from||last.d});
+      return inRange;
+    }), pts=shown.flat();if(!pts.length){s.append(el('p','hint','표시할 기록 없음'));return s}
+    const minT=isOrders?start:Math.min(...pts.map(x=>Date.parse(x.d))),maxT=isOrders?end:Math.max(...pts.map(x=>Date.parse(x.d))),maxV=Math.max(1,...pts.map(x=>x.v));
     const W=620,H=215,L=52,R=12,T=12,B=34,ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('class','branch-svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('role','img');svg.setAttribute('aria-label',labels[k]+' 지점별 추이');
     const node=(tag,attrs,txt)=>{const e=document.createElementNS(ns,tag);for(const [a,v] of Object.entries(attrs))e.setAttribute(a,String(v));if(txt!=null)e.textContent=txt;svg.append(e);return e};
     const x=d=>L+(Date.parse(d)-minT)/Math.max(1,maxT-minT)*(W-L-R), y=v=>T+(1-v/maxV)*(H-T-B);
@@ -103,14 +116,25 @@
     const wrap=el('div','branch-chart-wrap'),tip=el('div','branch-chart-tip'),tipName=el('div','branch-tip-name'),tipDate=el('div','branch-tip-date'),tipValue=el('strong','branch-tip-value'),tipMetric=el('div','branch-tip-metric');
     tip.hidden=true;tip.setAttribute('role','status');tip.append(tipName,tipDate,tipValue,tipMetric);
     const targets=[];
-    shown.forEach((a,i)=>{if(!a.length)return;node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}});
+    shown.forEach((a,i)=>{
+      if(!a.length)return;
+      if(isOrders){
+        for(let j=1;j<a.length;j++){
+          const prev=a[j-1],p=a[j],dash=p.carried||prev.carried;
+          const attrs={stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'};
+          if(dash)attrs['stroke-dasharray']='5 4';
+          node('polyline',{...attrs,points:[x(prev.d)+','+y(prev.v),x(p.d)+','+y(prev.v),x(p.d)+','+y(p.v)].join(' ')});
+        }
+      }else node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});
+      for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',p.carried?{cx,cy,r:3.2,fill:'white',stroke:colors[i],'stroke-width':1.6}:{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}
+    });
     const marker=node('circle',{cx:0,cy:0,r:5.5,fill:'white',stroke:'#3182f6','stroke-width':2.6,'pointer-events':'none',visibility:'hidden'});
     wrap.append(svg,tip);s.append(wrap);
     let pinned=false,active=null;
     function hideTip(){active=null;tip.hidden=true;marker.setAttribute('visibility','hidden')}
     function locate(t){const r=svg.getBoundingClientRect(),w=wrap.getBoundingClientRect();return {left:r.left-w.left+t.cx/W*r.width,top:r.top-w.top+t.cy/H*r.height}}
     function showTip(t){
-      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=labels[k];
+      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=t.p.carried?'마지막 등록 '+t.p.from+' · 유지값':labels[k];
       marker.setAttribute('cx',t.cx);marker.setAttribute('cy',t.cy);marker.setAttribute('stroke',colors[t.i]);marker.setAttribute('visibility','visible');tip.hidden=false;
       const width=tip.offsetWidth,height=tip.offsetHeight,available=wrap.clientWidth;
       tip.style.left=Math.max(0,Math.min(Math.max(0,available-width),p.left-width/2))+'px';
