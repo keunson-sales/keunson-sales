@@ -1,4 +1,4 @@
-/* V14.160: competitor branch snapshots, on-demand only */
+/* V14.161: competitor branch snapshots, on-demand only */
 (function branchApp(){
   'use strict';
   const root=document.getElementById('marketView'); if(!root)return;
@@ -91,7 +91,7 @@
   }
   function trend(k){
     const isOrders=k==='baemin_orders';
-    const s=section(labels[k]+' 추이',isOrders?'실선·점: 실제 등록값 · 점선: 마지막 등록값 유지(재확인 미기록)':'기록일별 마지막 관측값 · 미기록일 보간하지 않음');
+    const s=section(labels[k]+' 추이',isOrders?'변경된 주문 수만 등록 · 변경 없으면 최신 배민 기록일까지 이전 수치 유지':'기록일별 마지막 관측값 · 미기록일 보간하지 않음');
     const series=names.map(n=>{const m=new Map();for(const r of rows)if(r.branch===n&&r[k]!=null)m.set(r.observed_date,r[k]);return [...m].map(([d,v])=>({d,v}))});
     const all=series.flat();if(!all.length){s.append(el('p','hint','표시할 기록 없음'));return s}
     const observedEnd=Math.max(...all.map(x=>Date.parse(x.d)));
@@ -120,13 +120,12 @@
       if(!a.length)return;
       if(isOrders){
         for(let j=1;j<a.length;j++){
-          const prev=a[j-1],p=a[j],dash=p.carried||prev.carried;
+          const prev=a[j-1],p=a[j];
           const attrs={stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'};
-          if(dash)attrs['stroke-dasharray']='5 4';
           node('polyline',{...attrs,points:[x(prev.d)+','+y(prev.v),x(p.d)+','+y(prev.v),x(p.d)+','+y(p.v)].join(' ')});
         }
       }else node('polyline',{points:a.map(p=>x(p.d)+','+y(p.v)).join(' '),stroke:colors[i],fill:'none','stroke-width':i===0?3:2,'stroke-linejoin':'round'});
-      for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',p.carried?{cx,cy,r:3.2,fill:'white',stroke:colors[i],'stroke-width':1.6}:{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}
+      for(const p of a){const cx=x(p.d),cy=y(p.v);node('circle',{cx,cy,r:2.6,fill:colors[i]});targets.push({cx,cy,p,i})}
     });
     const marker=node('circle',{cx:0,cy:0,r:5.5,fill:'white',stroke:'#3182f6','stroke-width':2.6,'pointer-events':'none',visibility:'hidden'});
     wrap.append(svg,tip);s.append(wrap);
@@ -134,7 +133,7 @@
     function hideTip(){active=null;tip.hidden=true;marker.setAttribute('visibility','hidden')}
     function locate(t){const r=svg.getBoundingClientRect(),w=wrap.getBoundingClientRect();return {left:r.left-w.left+t.cx/W*r.width,top:r.top-w.top+t.cy/H*r.height}}
     function showTip(t){
-      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=t.p.carried?'마지막 등록 '+t.p.from+' · 유지값':labels[k];
+      active=t;const p=locate(t);tipName.textContent=names[t.i];tipName.style.color=colors[t.i];tipDate.textContent=t.p.d;tipValue.textContent=fmt(t.p.v)+(k==='baemin_orders'?'+':'건');tipMetric.textContent=t.p.carried?'주문 수 유지 · 마지막 변경 등록 '+t.p.from:labels[k];
       marker.setAttribute('cx',t.cx);marker.setAttribute('cy',t.cy);marker.setAttribute('stroke',colors[t.i]);marker.setAttribute('visibility','visible');tip.hidden=false;
       const width=tip.offsetWidth,height=tip.offsetHeight,available=wrap.clientWidth;
       tip.style.left=Math.max(0,Math.min(Math.max(0,available-width),p.left-width/2))+'px';
