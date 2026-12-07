@@ -1,4 +1,4 @@
-// V14.168 independent daily forecast with promotion regime analysis and auditable target. Deploy as sales-forecast. Existing store-assistant is unchanged.
+// V14.169 independent daily forecast with promotion regime analysis and auditable target. Deploy as sales-forecast. Existing store-assistant is unchanged.
 // @ts-nocheck
 function forecastEvidence39(input,today){
  const h=[...input.history].sort((a,b)=>a.date.localeCompare(b.date));
@@ -61,7 +61,7 @@ function forecastHandler34(env,requestFetch,clock,ownerEmail,ResponseType,timeou
    const state=await rpc("get");
    if(body?.action==="check")return reply({ok:true,ready:true,model:MODEL,state});
    if(body?.action!=="forecast")throw err("INPUT","지원하지 않는 요청");
-   const dailyLimit=state.daily_limit===5?5:2;
+   const dailyLimit=state.daily_limit===null?Infinity:state.daily_limit===5?5:2;
    if(state.attempts>=dailyLimit)throw err("LIMIT","오늘 AI 실행 한도 "+dailyLimit+"회 도달");
    if(state.pending)throw err("BUSY","다른 기기에서 AI 예측 중");
    const input=body?.context?.sources?.["월간 독립 매출 예측"],dates=expectedDays(today);
