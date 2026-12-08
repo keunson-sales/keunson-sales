@@ -1,4 +1,4 @@
-/* KEUNSON V14.168 — dashboard module; read-only, no independent polling. */
+/* KEUNSON V14.170 — dashboard module; read-only, no independent polling. */
 (function install(root){
   'use strict';
   const CHANNELS=[['baemin','배민','배민','#18a6a2'],['coupang','쿠팡이츠','CE','#d85a30'],['yogiyo','요기요','요기','#e93866'],['ddangyo','땡겨요','땡','#e97d23'],['special','배달특급','특급','#385fc8'],['naver','네이버','N','#0ba953'],['walkin','포장주문','포장','#64748b']];
@@ -52,6 +52,11 @@
     const prior=previous?.observed?summarize(previous.rows,h.prev,limit,channel):null;
     const week=weekly?.observed?summarize(weekly.rows,h.week,limit,channel):null;
     return {current:s,prior,full,week};
+  }
+  function selectedComparison(current,d,history,limit,channel='all',mode='prev'){
+    const date=shift(d,mode==='week'?-7:-1),label=mode==='week'?'지난주 동요일':'전일';
+    const entry=date>=CUTOFF?history?.get(date):null;
+    return {date,label,current:summarize(current,d,limit,channel),prior:entry?.observed?summarize(entry.rows,date,limit,channel):null,full:entry?.observed?summarize(entry.rows,date,DAY,channel):null};
   }
   const groupModes=[['1','1시간'],['2','2시간'],['3','3시간'],['4','4시간'],['period','시간 구분']];
   function timeGroups(mode){
@@ -135,9 +140,9 @@
   function kpi(host,label,help,cls=''){
     const card=add(host,'section','ks1491kpi '+cls),head=add(card,'div','ks1491label',label);info(head,help);return card;
   }
-  function compareMetric(card,value,prior,unit='원'){
+  function compareMetric(card,value,prior,unit='원',label='전일'){
     const row=add(card,'div','ks1491metric');add(row,'strong','ks1491value',value==null?'—':format(value)+unit);
-    const side=add(row,'div','ks1491side');change(side,value??0,prior);add(side,'small','',prior==null?'전일 —':'(전일 '+format(prior)+unit+')');
+    const side=add(row,'div','ks1491side');change(side,value??0,prior);add(side,'small','',prior==null?label+' —':'('+label+' '+format(prior)+unit+')');
   }
   function setAI(value){if(ai?.owner===value?.owner&&ai?.date===value?.date&&Number.isFinite(ai?.sales)&&!Number.isFinite(value?.sales))return;ai=value;if(currentMount?.alive())currentMount.paintAI();}
   async function readSavedAI(db,d){
@@ -170,7 +175,7 @@
 .ks1491icon{position:relative;overflow:hidden}.ks1492logo{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;background:#fff;border-radius:8px}
 @media(min-width:1101px){.ks1491grid{align-items:stretch}.ks1491grid>.ks1491card:first-child{display:flex;flex-direction:column}.ks1491graph{flex:1;min-height:300px;grid-template-rows:minmax(300px,1fr)}.ks1491axis,.ks1491plot{height:auto;min-height:300px}.ks1491hours{margin-top:7px}.ks1491channel{min-height:42px!important;padding:4px 3px!important}.ks1491channels{gap:3px}}
 
- .ks1494groups{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:3px}.ks168compare{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#app #plTables .ks168compare button{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:var(--ks-muted,#64748b)!important;padding:4px 0!important;min-height:30px!important;font-size:12px!important;margin:0!important}#app #plTables .ks168compare button[aria-pressed=true]{color:#2563eb!important;border-bottom:2px solid #2563eb!important;font-weight:700}.ks1494groups select{width:auto!important;min-width:96px!important;font-size:12px!important;padding:5px 8px!important}
+ .ks1494groups{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:3px}.ks170compareLabel{font-size:12px;color:var(--ks-muted,#64748b);line-height:1.4}.ks1491kpi.hero{position:relative;cursor:pointer}.ks170heroHint{font-size:11px;color:#dbeafe;margin-top:8px;display:flex;align-items:center;justify-content:flex-end;gap:5px}.ks170heroHint span{font-size:14px}#app #plStats .ks170heroHit{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;min-height:0!important;border:0!important;border-radius:17px!important;background:transparent!important;box-shadow:none!important;z-index:1!important;cursor:pointer!important}#app #plStats .ks170heroHit:hover{background:#ffffff08!important}#app #plStats .ks170heroHit:focus-visible{outline:2px solid #b8d7ff!important;outline-offset:-4px!important}#app #plStats .hero .ks1491info{position:relative;z-index:2}.ks1494groups select{width:auto!important;min-width:96px!important;font-size:12px!important;padding:5px 8px!important}
 #app #plTables .ks1491hours button{display:block!important;min-width:0!important;min-height:24px!important;width:100%!important;background:transparent!important;color:var(--ks-muted,#64748b)!important;border:0!important;padding:2px 0!important;font-size:10px!important;line-height:1.2!important;box-shadow:none!important}
 @media(max-width:600px){#app #plTables .ks1491hours[data-group="1"] button:nth-child(even){visibility:hidden}#app #plTables .ks1491hours:not([data-group="1"]) button{visibility:visible;font-size:9px!important}}
 `;document.head.append(s);
@@ -182,11 +187,11 @@
     const mountScope=JSON.stringify([owner,d]);if(scope!==mountScope){scope=mountScope;selection='all';compareMode='prev';}
     const stats=document.getElementById('plStats'),tables=document.getElementById('plTables');
     const old=tables.querySelector('.ks-viz-grid,.ks1491grid');if(!old)return;
-    const c=comparisons(rows,d,hist,limit),s=c.current,prior=c.prior;const deliveryMetrics=comparisons(rows,d,hist,limit,'delivery'),ds=deliveryMetrics.current,df=deliveryMetrics.full;
+    const s=summarize(rows,d,limit),ds=summarize(rows,d,limit,'delivery');
     stats.classList.add('ks1491stats');stats.replaceChildren();
-    const sales=kpi(stats,d===day(Date.now())?'오늘 매출':'매출','수집된 상품매출과 가게배달 배달비, 포장 결제액 기준. 전일 대비는 같은 시각까지의 누적 매출입니다. 미수집 주문은 포함하지 않습니다.','hero');
-    compareMetric(sales,s.gross,walkKnown?prior?.gross:null);
-    const heroSide=sales.querySelector('.ks1491side');heroSide.prepend(el('small','','전일 대비'));
+    const sales=kpi(stats,d===day(Date.now())?'오늘 매출':'매출','수집된 상품매출과 가게배달 배달비, 포장 결제액 기준. 상단 매출 카드를 누르면 페이지 전체의 비교일을 전일 또는 지난주 동요일로 전환합니다. 매출과 주문수는 같은 시각까지 비교합니다. 미수집 주문은 포함하지 않습니다.','hero');
+    const heroHit=add(sales,'button','ks170heroHit');heroHit.type='button';
+    const heroHint=add(sales,'div','ks170heroHint');heroHint.setAttribute('aria-hidden','true');
     const forecast=kpi(stats,'AI 예상 매출','AI 경영관리에서 기존에 저장한 오늘 종일 예측입니다. 카드를 누르면 저장된 결과만 조회합니다. 신규 AI 분석은 실행하지 않습니다.','ai');
     const forecastBody=add(forecast,'div','');
     let aiLoading=false,aiNotice='';
@@ -198,22 +203,31 @@
     async function refreshAI(){if(!canRead||aiLoading||!alive())return;aiLoading=true;aiNotice='';paintAI();try{const r=await readSavedAI(db,d);if(!alive())return;ai={owner,date:d,sales:r.sales};aiNotice=r.message;}catch(e){if(alive())aiNotice='조회 실패 · 다시 눌러 주세요';}finally{aiLoading=false;paintAI();}}
     if(canRead){forecast.classList.add('ks1492clickable');forecast.onclick=e=>{if(!e.target.closest('button'))refreshAI();};}
     currentMount={alive,paintAI};paintAI();
-    compareMetric(kpi(stats,'주문수','정상 고객 주문과 보상 대상 재조리를 합산합니다. 취소·제외 및 가게 부담·보전불가 재조리는 제외합니다.'),s.orders,walkKnown?prior?.orders:null,'건');
-    compareMetric(kpi(stats,'객단가','배민·쿠팡이츠·요기요·땡겨요·배달특급의 상품매출 ÷ 매출 집계용 주문수(보상 대상 재조리 포함). 포장과 네이버 제외. 전일은 하루 전체 평균입니다.'),ds.aov,df?.aov);
-    const discount=kpi(stats,'고객할인','배민·쿠팡이츠·요기요·땡겨요·배달특급의 확인된 고객 할인액 및 해당 상품매출 대비 할인율입니다. 포장과 네이버 제외. 전일은 하루 전체입니다. 미확인 할인은 포함되지 않으며 매장 부담액과 다를 수 있습니다.','discount');
-    const dr=add(discount,'div','ks1491metric'),left=add(dr,'div',''),right=add(dr,'div','ks1491side');
-    add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'(전일 '+money(df.discount)+')':'전일 —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'(전일 '+df.discountRate.toFixed(2)+'%)':'전일 —');
+    const orders=kpi(stats,'주문수','정상 고객 주문과 보상 대상 재조리를 합산합니다. 취소·제외 및 가게 부담·보전불가 재조리는 제외합니다. 선택한 비교일의 같은 시각까지 비교합니다.');
+    const aov=kpi(stats,'객단가','배민·쿠팡이츠·요기요·땡겨요·배달특급의 상품매출 ÷ 매출 집계용 주문수(보상 대상 재조리 포함). 포장과 네이버 제외. 선택한 비교일의 하루 전체 평균입니다.');
+    const discount=kpi(stats,'고객할인','배민·쿠팡이츠·요기요·땡겨요·배달특급의 확인된 고객 할인액 및 해당 상품매출 대비 할인율입니다. 포장과 네이버 제외. 비교일은 하루 전체입니다. 미확인 할인은 포함되지 않으며 매장 부담액과 다를 수 있습니다.','discount');
+    function paintComparison(){
+      const c=selectedComparison(rows,d,hist,limit,'all',compareMode),df=selectedComparison(rows,d,hist,limit,'delivery',compareMode).full,label=c.label,prior=c.prior;
+      for(const card of [sales,orders,aov,discount])card.querySelector('.ks1491metric')?.remove();
+      compareMetric(sales,s.gross,walkKnown?prior?.gross:null,'원',label);
+      const heroSide=sales.querySelector('.ks1491side');heroSide.prepend(el('small','',label+' 대비 · '+c.date.slice(5).replace('-','/')));
+      sales.append(heroHint);heroHint.replaceChildren();add(heroHint,'span','','↔');heroHint.append(document.createTextNode('눌러서 '+(compareMode==='week'?'전일':'지난주 동요일')+' 비교'));
+      heroHit.setAttribute('aria-label',label+' 대비 '+c.date+' · 누르면 '+(compareMode==='week'?'전일':'지난주 동요일')+' 비교로 변경');heroHit.setAttribute('aria-pressed',String(compareMode==='week'));
+      compareMetric(orders,s.orders,walkKnown?prior?.orders:null,'건',label);compareMetric(aov,ds.aov,df?.aov,'원',label);
+      const dr=add(discount,'div','ks1491metric'),left=add(dr,'div',''),right=add(dr,'div','ks1491side');
+      add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'('+label+' '+money(df.discount)+')':label+' —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'('+label+' '+df.discountRate.toFixed(2)+'%)':label+' —');
+    }
     const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 매출 '+money(s.paid)+(s.unknown?' · 잠정':''));if(s.recooks)add(sub,'span','','고객 주문 '+s.customerOrders+'건 + 보상 대상 재조리 '+s.recookBills+'건 = '+s.orders+'건 · 전체 재조리 '+s.recooks+'건 · 상품매출 '+money(s.recookGross));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
-    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','당일: 선택일 수집 매출 · 전일: 바로 전날 · 전주: 정확히 7일 전 같은 요일. 플랫폼별 누적액은 같은 시각까지 비교합니다. 시간대 그래프는 당일 막대와 선택한 비교일의 하루 전체 선을 표시합니다. 지난 날짜 조회 시 하루 전체를 비교합니다. 자료가 없는 날은 표시하지 않습니다.');
-    function legend(parent,vertical,hasWeek,hasPrev){
-      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','당일',true],['avg','전주',hasWeek],[vertical?'vertical':'prev',vertical?'전일':'전일(종일)',hasPrev]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
+    const guide=add(grid,'details','ks1491guide');add(guide,'summary','','그래프 안내');add(guide,'p','','상단 매출 카드를 누르면 페이지 전체 비교일이 전일과 지난주 동요일로 바뀝니다. 매출·주문수·판매채널별 누적액은 같은 시각까지 비교하고, 객단가·고객할인은 비교일 하루 전체 기준입니다. 시간대 그래프는 당일 막대와 비교일 하루 전체 선을 표시합니다. 자료가 없는 날은 표시하지 않습니다.');
+    function legend(parent,vertical,label,hasPrior){
+      const l=add(parent,'div','ks1491legend');for(const [cl,t,show] of [['','당일',true],[vertical?'vertical':'prev',label,hasPrior]])if(show){const x=add(l,'span');add(x,'i',cl);x.append(document.createTextNode(t));}
     }
     function hourly(){
-      hour.replaceChildren();const cc=comparisons(rows,d,hist,limit,selection),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),compareDate=shift(d,compareMode==='week'?-7:-1),compareLabel=compareMode==='week'?'지난주 같은 요일':'전일',entry=hist?.get(compareDate),comparison=entry?.observed?summarize(entry.rows,compareDate,DAY,selection):null,p=grouped(comparison?.hours,groups,DAY),partial=grouped(entry?.observed?summarize(entry.rows,compareDate,limit,selection).hours:null,groups,limit);
+      hour.replaceChildren();const cc=selectedComparison(rows,d,hist,limit,selection,compareMode),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),compareDate=cc.date,compareLabel=cc.label,comparison=cc.full,p=grouped(comparison?.hours,groups,DAY),partial=grouped(cc.prior?.hours,groups,limit);
       const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일 막대와 선택한 비교일의 종일 매출 선을 비교합니다. 진행 중인 시간 묶음은 도움말에서 비교일 동시간 금액도 확인할 수 있습니다.');
       const lg=add(head,'div','ks1491legend');for(const [cl,label,show] of [['','당일',true],['prev',compareLabel+'(종일)',!!p]])if(show){const x=add(lg,'span');add(x,'i',cl);x.append(document.createTextNode(label));}
-      const controls=add(hour,'div','ks1494groups'),modes=add(controls,'div','ks168compare');modes.setAttribute('role','group');modes.setAttribute('aria-label','시간대별 비교 기준');for(const [k,label] of [['prev','어제'],['week','지난주 동요일']]){const b=add(modes,'button','',label);b.type='button';b.setAttribute('aria-pressed',String(compareMode===k));b.title=shift(d,k==='week'?-7:-1);b.onclick=()=>{compareMode=k;hourly();};}const sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>changeGroup(sel.value);
+      const controls=add(hour,'div','ks1494groups');add(controls,'span','ks170compareLabel','비교일 · '+compareLabel+' ('+compareDate.slice(5).replace('-','/')+')');const sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>changeGroup(sel.value);
       const maxValue=Math.max(1,...v.map(x=>x??0),...(p||[]).map(x=>x??0)),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
       const gr=add(hour,'div','ks1491graph'),axis=add(gr,'div','ks1491axis');for(let i=4;i>=0;i--)add(axis,'span','',max>=10000?(max*i/4/10000).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만':format(max*i/4));
       const plot=add(gr,'div','ks1491plot');plot.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';
@@ -230,15 +244,16 @@
     function changeGroup(value){if(!groupModes.some(([k])=>k===value))return;groupMode=value;hideTip();hourly();breakdowns();}
     function breakdowns(){renderBreakdowns?.(rows.filter(r=>{const t=stamp(r.ordered_at)-start(d);return t>=0&&t<limit;}),timeGroups(groupMode),walkKnown,groupLabel,bindTip,{mode:groupMode,modes:groupModes,onChange:changeGroup});}
     function platforms(){
-      platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','판매채널별 매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 전일과 전주는 같은 시각까지의 누적액입니다.');
-      legend(head,true,!!c.week,!!c.prior);
-      const list=add(platform,'div','ks1491channels'),data=CHANNELS.map(ch=>({ch,...comparisons(rows,d,hist,limit,ch[0])}));
-      const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0,x.week?.gross||0]));
-      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');if(x.week?.gross!=null)add(track,'i').style.width=100*x.week?.gross/max+'%';add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n전일 '+money(x.prior?.gross)+'\n전주 '+money(x.week?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
+      platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','판매채널별 매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 선택한 비교일의 같은 시각까지 누적액을 비교합니다.');
+      const c=selectedComparison(rows,d,hist,limit,'all',compareMode);legend(head,true,c.label,!!c.prior);
+      const list=add(platform,'div','ks1491channels'),data=CHANNELS.map(ch=>({ch,...selectedComparison(rows,d,hist,limit,ch[0],compareMode)}));
+      const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0]));
+      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n'+c.label+' ('+c.date.slice(5).replace('-','/')+') '+money(x.prior?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
       const footer=add(platform,'div','ks1491head');const all=add(footer,'button','secondary','전체 보기');all.type='button';all.onclick=()=>{selection='all';hourly();platforms();};
       if(walkKnown){const p=walkRows.filter(r=>r.state==='active'&&r.source==='pos'),k=walkRows.filter(r=>r.state==='active'&&r.source==='kiosk');add(platform,'p','ks1491muted','포스 '+p.length+'건 · '+money(p.reduce((v,r)=>v+amount(r.sale),0))+' / 키오스크 '+k.length+'건 · '+money(k.reduce((v,r)=>v+amount(r.sale),0))+' / 전화배달 '+walkRows.filter(r=>r.state==='active'&&r.source==='phone').length+'건 · '+money(walkRows.filter(r=>r.state==='active'&&r.source==='phone').reduce((v,r)=>v+amount(r.sale),0)));}else add(platform,'p','ks1491muted','포장 수집 자료 조회 불가');
     }
-    hourly();platforms();old.replaceWith(grid);breakdowns();
+    heroHit.onclick=()=>{compareMode=compareMode==='week'?'prev':'week';hideTip();paintComparison();hourly();platforms();};
+    paintComparison();hourly();platforms();old.replaceWith(grid);breakdowns();
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
   }
   async function prepare({db,owner,d,delivery}){
@@ -257,6 +272,6 @@
     const prepared=await prepare({db,owner,d,delivery});
     return commit(prepared,{alive,renderBreakdowns});
   }
-  const api={render,prepare,commit,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
+  const api={render,prepare,commit,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,selectedComparison,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
   root.ksLiveDashboard1491=api;return api;
 })(globalThis);
