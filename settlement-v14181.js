@@ -94,11 +94,15 @@
   }
   host.append(wrap,node('p','선택기간 지표 · 전일 대비는 종료일 기준, 전월 대비는 종료월의 완료일 동기간 기준. 미수집·예상 포함 여부는 아래 상태에서 확인하세요.','ks172topnote'));
  }
+ style.textContent+=`
+#app .main-view #ksSettlement171 .ks185review{color:#b45309!important;font-size:10px!important;font-weight:750;line-height:1.25;white-space:nowrap}
+@media(max-width:600px){#app .main-view #ksSettlement171 .ks185review{font-size:9px!important;letter-spacing:-.5px}}
+`;
  function calendarRender(days,ch){cal.replaceChildren();monthLabel.textContent=calendarMonth.slice(0,4)+'년 '+Number(calendarMonth.slice(5,7))+'월';
   for(const [i,w] of ['일','월','화','수','목','금','토'].entries()){const n=node('div',w,'ks172weekday');if(i===0)n.style.color='#dc2626';if(i===6)n.style.color='#2563eb';cal.append(n)}
   const offset=new Date(calendarMonth+'T00:00:00Z').getUTCDay(),n=Number(last(calendarMonth).slice(8));for(let i=0;i<offset;i++)cal.append(node('div',null,'ks174blank'));
   for(let i=1;i<=n;i++){const d=calendarMonth.slice(0,8)+String(i).padStart(2,'0'),data=days.get(ch+'|'+d),future=d>day(),b=button('',()=>{start.value=end.value=d;load()},'ks172day');b.disabled=future;b.dataset.selected=String(d>=start.value&&d<=end.value);b.dataset.today=String(d===day());b.dataset.weekday=String((offset+i-1)%7);b.setAttribute('aria-label',d+' 정산 상세 조회');b.append(node('strong',String(i),'ks174date'));
-   if(data&&(data.raw.size||data.real.size)){const a=agg([data]);b.dataset.status=data.state;b.append(node('small',({complete:'수집완료',partial:'부분수집',missing:'미수집',estimate:'예상',compensation:'별도 보전'}[data.state]),'ks174state'),node('small',a.settle==null?'—':pct(a.settle),'ks174rate'));if(ch==='baemin'){b.append(node('small',data.matched+'/'+data.expected+'건','ks174count'));if(data.comp.length)b.append(node('small','보전 '+data.comp.length+'건','ks174comp'));}else b.append(node('small',data.raw.size+'건','ks174count'))}
+   if(data&&(data.raw.size||data.real.size)){const a=agg([data]);b.dataset.status=data.state;b.append(node('small',({complete:'수집완료',partial:'부분수집',missing:'미수집',estimate:'예상',compensation:'별도 보전'}[data.state]),'ks174state'),node('small',a.settle==null?'—':pct(a.settle),'ks174rate'));if(ch==='baemin'){b.append(node('small',data.matched+'/'+data.expected+'건','ks174count'));if(data.comp.length)b.append(node('small','보전 '+data.comp.length+'건','ks174comp'));}else b.append(node('small',data.raw.size+'건','ks174count'));const reviewCount=new Set(data.issues.map(x=>x.r.order_id)).size;if(reviewCount)b.append(node('small','검토 '+reviewCount+'건','ks185review'));}
    else{b.dataset.status=future?'future':'empty';if(!future)b.append(node('small','자료 없음','ks174count'));}cal.append(b)}
   return calendar;
  }
