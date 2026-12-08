@@ -1,0 +1,69 @@
+/* V14.180 — historical Baemin reference only, never used by operating finance */
+(function reference180(root){
+ const table='baemin_settlement_reference_v14180',schema='ks-baemin-reference-v1',prefix=['platform','store','pickup'],fields=['platform_gross','platform_commission','platform_discount','platform_delivery','platform_pg','platform_vat','store_gross','store_commission','store_discount','store_tip','store_pg','store_vat','pickup_gross','pickup_commission','pickup_discount','pickup_pg','pickup_vat','ad','net'];
+ const cache=new Map(),money=n=>n==null?'—':Math.round(n).toLocaleString('ko-KR')+'원',pct=n=>n==null?'—':n.toFixed(2)+'%',pp=n=>n==null?'—':(n>0?'+':'')+n.toFixed(2)+'%p';
+ const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+ const sum=(rows,k)=>rows.reduce((s,r)=>s+(r[k]??0),0),ratio=(a,b)=>b>0?a/b*100:null;
+ function validate(p){
+  if(p?.schema!==schema||p.date_basis!=='sales'||!Array.isArray(p.rows)||!p.rows.length||p.rows.length>2000)throw Error('과거 정산 참고자료 형식이 아닙니다.');
+  const rows=p.rows.map(r=>{if(!validDate(r.start)||!validDate(r.end)||r.start>r.end||!Number.isSafeInteger(r.group)||r.group<1||r.group>2000)throw Error('매출일 또는 원본 구간 확인 필요');const x={start:r.start,end:r.end,group:r.group};for(const k of fields){if(r[k]!==null&&(!Number.isSafeInteger(r[k])||Math.abs(r[k])>100000000000))throw Error('금액 확인: '+r.start+' '+k);x[k]=r[k];}if(x.net==null||fields.slice(0,-1).reduce((n,k)=>n+(x[k]??0),0)!==x.net)throw Error('정산 합계 불일치: '+r.start);return x;}).sort((a,b)=>a.start.localeCompare(b.start));
+  for(let i=1;i<rows.length;i++)if(rows[i-1].end>=rows[i].start)throw Error('매출 기간 중복: '+rows[i].start);
+  return {schema,date_basis:'sales',source:String(p.source||'배민 정산.xlsx').slice(0,100),rows};
+ }
+ function stats(rows,ch='all'){
+  const ps=ch==='all'?prefix:[ch],s=k=>ps.reduce((v,p)=>v+sum(rows,p+'_'+k),0);
+  const gross=s('gross'),commission=-s('commission'),discount=-s('discount'),delivery=-s('delivery'),pg=-s('pg'),vat=-s('vat'),tip=s('tip'),ad=ch==='all'?-sum(rows,'ad'):null,pre=gross-commission-discount-delivery-pg-vat+tip,net=ch==='all'?sum(rows,'net'):null;
+  const coverage=rows.reduce((n,r)=>n+Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1,0);
+  const blanks=rows.reduce((n,r)=>n+ps.reduce((a,p)=>a+(Number(r[p+'_gross'])>0?fields.filter(k=>k.startsWith(p+'_')&&r[k]===null).length:0),0),0);
+  return {gross,commission,discount,delivery,pg,vat,tip,ad,pre,net,coverage,blanks,commissionRate:ratio(commission,gross),commissionAfterDiscount:ratio(commission,gross-discount),pgRate:ratio(pg,gross),discountRate:ratio(discount,gross),deliveryRate:ratio(delivery,gross),vatRate:ratio(vat,gross),adRate:ad==null?null:ratio(ad,gross),preRate:ratio(pre,gross),netRate:net==null?null:ratio(net,gross),feeRate:ratio(commission+pg+vat,gross)};
+ }
+ function groups(rows,mode='original',ch='all'){
+  const map=new Map();for(const r of rows){const cross=r.start.slice(0,7)!==r.end.slice(0,7),key=mode==='original'?'g'+r.group:cross?r.start+'~'+r.end:r.start.slice(0,7);if(!map.has(key))map.set(key,[]);map.get(key).push(r);}
+  return [...map].map(([key,rs])=>({key,start:rs[0].start,end:rs.at(-1).end,rows:rs,label:mode==='original'?rs[0].start.slice(5).replace('-','/')+'~'+rs.at(-1).end.slice(5).replace('-','/'):key.length===7?key.slice(0,4)+'년 '+Number(key.slice(5))+'월':rs[0].start.slice(5)+'~'+rs.at(-1).end.slice(5)+' (월경계)',...stats(rs,ch)}));
+ }
+ const node=(tag,t,cls)=>{const e=document.createElement(tag);if(t!=null)e.textContent=t;if(cls)e.className=cls;return e};
+ const button=(t,fn)=>{const b=node('button',t);b.type='button';b.onclick=fn;return b};
+ function mount(host,{owner,db,current}){
+  if(!owner||!db)return;const section=node('section',null,'ks172section'),row=node('div',null,'ks171row');row.append(node('h3','과거 정산 통계 · 참고용'),button('과거 정산 비교 열기',()=>open(owner,db,current)));section.append(row,node('p','엑셀 매출일 기준 자료 전용. 경영현황·손익·자동 정산율·매출·AI에는 반영하지 않습니다.','hint'));host.append(section);
+ }
+ async function open(owner,db,current){
+  if(document.getElementById('ksReference180'))return;
+  const dlg=node('dialog');dlg.id='ksReference180';dlg.style.cssText='width:min(96vw,1020px);max-height:90vh;overflow:auto;border:1px solid #dce2ec;border-radius:16px;padding:16px;background:var(--ks-surface,#fff);color:var(--ks-text,#172033)';
+  const style=node('style');style.textContent=`#ksReference180 .ksr-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}#ksReference180 .ksr-controls select{max-width:100%;width:auto}#ksReference180 .ksr-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}#ksReference180 .ksr-card{border:1px solid var(--ks-line,#e5e7eb);border-radius:12px;padding:12px;background:var(--ks-soft,#f5f7fb);min-width:0}#ksReference180 .ksr-card b{display:block;font-size:21px;overflow-wrap:anywhere;margin:5px 0}#ksReference180 .ksr-card small,#ksReference180 .ksr-note{font-size:12px;color:var(--ks-muted,#667085)}#ksReference180 .ksr-scroll{overflow:auto;margin:10px 0}#ksReference180 table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}#ksReference180 td,#ksReference180 th{padding:8px;border-bottom:1px solid var(--ks-line,#e4e7ec);text-align:right}#ksReference180 td:first-child,#ksReference180 th:first-child{text-align:left}#ksReference180 th{background:var(--ks-soft,#f1f5f9)}#ksReference180 .ksr-chart{display:grid;gap:9px}#ksReference180 .ksr-track{height:11px;border-radius:8px;background:var(--ks-soft,#e9eef5);overflow:hidden}#ksReference180 .ksr-fill{height:100%;background:#3182f6;border-radius:8px}#ksReference180 .ksr-barhead{display:flex;justify-content:space-between;gap:8px;font-size:12px}#ksReference180 .ksr-up{color:#c0392b}#ksReference180 .ksr-down{color:#16803c}#ksReference180 h3{font-size:16px;margin:18px 0 8px}#ksReference180 .ksr-link{color:#3182f6;background:none;border:0;padding:0;text-align:left;cursor:pointer} @media(max-width:600px){#ksReference180{padding:10px!important}#ksReference180 .ksr-cards{grid-template-columns:repeat(2,minmax(0,1fr))}#ksReference180 .ksr-card{padding:9px}#ksReference180 .ksr-card b{font-size:17px}}`;
+  const head=node('div',null,'ksr-controls'),title=node('strong','배민 과거 정산 비교');title.style.flex='1';head.append(title,button('닫기',()=>dlg.close()));
+  const info=node('p','참고자료 전용 · 매출일 기준 · 원본 엑셀 기록만 분석합니다. 실제 수수료율 변경 또는 과다청구 여부를 단정하지 않습니다.','ksr-note');
+  const tools=node('div',null,'ksr-controls'),file=node('input');file.type='file';file.accept='.json,application/json';file.hidden=true;
+  const status=node('p','참고자료 확인 중…','ksr-note'),body=node('div');let payload=null,loading=false,closed=false;
+  const choose=(options,value)=>{const x=node('select');for(const [v,l] of options){const o=node('option',l);o.value=v;x.append(o)}x.value=value;return x};
+  const grouping=choose([['original','원본 집계구간'],['month','달력월 · 월경계 분리']],'original'),channel=choose([['all','전체'],['platform','배민배달'],['store','가게배달'],['pickup','픽업']],'all'),metric=choose([['commissionRate','중개이용료 비중'],['commissionAfterDiscount','할인 후 금액 대비 중개료'],['pgRate','결제수수료 비중'],['feeRate','중개·결제·부가세 합계 비중'],['discountRate','고객할인율'],['deliveryRate','배달비 비중'],['vatRate','부가세 비중'],['adRate','광고비 비중'],['preRate','광고비 전 정산율'],['netRate','광고비 차감 후 정산율']],'commissionRate');
+  const selected=choose([],'');
+  const imp=button('참고자료 JSON 등록',()=>file.click()),reload=button('참고자료 새로고침',()=>read(true));tools.append(imp,reload,file);
+  const filters=node('div',null,'ksr-controls');filters.append(grouping,channel,metric,selected);
+  dlg.append(style,head,info,tools,status,filters,body);document.body.append(dlg);dlg.addEventListener('close',()=>{closed=true;dlg.remove()});dlg.showModal();
+  const note=t=>node('p',t,'ksr-note');
+  const guard=async()=>{const r=await db.auth.getSession();if(r.error||r.data?.session?.user?.id!==owner||closed)throw Error('로그인 계정 또는 화면이 변경되었습니다.');};
+  async function read(force=false){if(loading||closed)return;loading=true;reload.disabled=imp.disabled=true;try{await guard();const hit=cache.get(owner);if(!force&&hit&&Date.now()-hit.at<300000)payload=hit.p;else{const r=await db.from(table).select('payload,updated_at').eq('owner_id',owner).maybeSingle();if(r.error)throw Error(r.error.message);payload=r.data?.payload?validate(r.data.payload):null;cache.set(owner,{p:payload,at:Date.now()});}if(closed)return;render();}catch(e){if(!closed)status.textContent='참고자료 조회 실패: '+e.message;}finally{loading=false;imp.disabled=reload.disabled=false;}}
+  file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f||loading||closed)return;loading=true;imp.disabled=reload.disabled=true;try{if(root.__storeReadOnly?.())throw Error('읽기 전용 계정입니다.');if(f.size>1000000)throw Error('파일 크기 제한을 초과했습니다.');const p=validate(JSON.parse(await f.text()));await guard();if(payload&&!confirm('기존 과거 정산 참고자료만 새 파일로 교체할까요? 운영자료는 변경하지 않습니다.'))return;const {error}=await db.from(table).upsert({owner_id:owner,payload:p,updated_at:new Date().toISOString()},{onConflict:'owner_id'});if(error)throw Error(error.message);payload=p;cache.set(owner,{p,at:Date.now()});if(!closed)render();}catch(e){if(!closed)status.textContent='등록 실패: '+e.message;}finally{loading=false;imp.disabled=reload.disabled=false;}};
+  function render(){
+   body.replaceChildren();filters.hidden=!payload;if(!payload){status.textContent='등록된 참고자료가 없습니다. 변환한 JSON을 한 번 등록해 주세요.';return;}
+   const ch=channel.value,mode=grouping.value,gs=groups(payload.rows,mode,ch),lastKey=selected.value;selected.replaceChildren();for(const g of gs){const o=node('option',g.label);o.value=g.key;selected.append(o)}selected.value=gs.some(g=>g.key===lastKey)?lastKey:gs.at(-1).key;
+   status.textContent=payload.source+' · '+payload.rows[0].start+' ~ '+payload.rows.at(-1).end+' · '+payload.rows.length+'개 기록 · 원본합계 검산 완료';
+   const idx=gs.findIndex(g=>g.key===selected.value),g=gs[idx],prev=gs[idx-1];if(!g)return;
+   const metricLabel=metric.selectedOptions[0]?.textContent||'',cards=node('div',null,'ksr-cards');
+   for(const [label,k,cost] of [['광고비 전 정산율','preRate',false],['광고비 차감 후 정산율','netRate',false],['중개이용료 비중','commissionRate',true],['결제수수료 비중','pgRate',true],['고객할인율','discountRate',true],['광고비 비중','adRate',true]]){
+    const c=node('div',null,'ksr-card'),delta=g[k]!=null&&prev?.[k]!=null?g[k]-prev[k]:null,d=node('small','직전 구간 대비 '+pp(delta));if(delta)d.className=(delta*(cost?1:-1)>0?'ksr-up':'ksr-down');c.append(node('small',label),node('b',pct(g[k])),d);cards.append(c);
+   }body.append(node('h3',g.label+' · '+g.coverage+'일 자료'),cards,note('상품매출 '+money(g.gross)+' · 광고비 차감 후 회수액 '+money(g.net)+(g.blanks?' · 매출 있는 유형의 일부 원본 비용칸 공란 '+g.blanks+'개':'')+' · 광고비는 전체 유형만 집계'));
+   if(prev&&g.commissionRate!=null&&prev.commissionRate!=null){const diff=g.commission-g.gross*prev.commissionRate/100;body.append(note('중개이용료: 직전 구간의 매출 대비 비중을 현재 매출에 적용한 경우와 비교해 '+money(Math.abs(diff))+(diff>=0?' 더 높음':' 더 낮음')+'. 단순 비중 비교이며 부당청구액이 아닙니다. 할인·주문유형 구성 차이의 영향이 있습니다.'));}
+   body.append(node('h3',metricLabel+' 추이'));const chart=node('div',null,'ksr-chart'),max=Math.max(1,...gs.map(x=>Math.abs(x[metric.value]??0)));
+   for(const x of gs){const line=node('div'),h=node('div',null,'ksr-barhead'),t=node('div',null,'ksr-track'),fill=node('div',null,'ksr-fill');h.append(node('span',x.label),node('b',pct(x[metric.value])));fill.style.width=Math.min(100,Math.abs(x[metric.value]??0)/max*100)+'%';if(x.key===g.key)fill.style.background='#1458b5';t.append(fill);line.append(h,t);chart.append(line)}body.append(chart);
+   body.append(node('h3','구간별 비용 및 정산 비교'));const scroll=node('div',null,'ksr-scroll'),tableEl=node('table'),thead=node('thead'),hr=node('tr');for(const h of ['매출기간','기록일','상품매출','중개료','중개료 비중','결제수수료','결제 비중','할인율','배달비 비중','부가세 비중','광고비 비중','정산율(광고비 후)'])hr.append(node('th',h));thead.append(hr);tableEl.append(thead);const tb=node('tbody');
+   for(const x of gs){const tr=node('tr'),td=node('td'),b=button(x.label,()=>{selected.value=x.key;render()});b.className='ksr-link';td.append(b);tr.append(td);for(const v of [x.coverage+'일',money(x.gross),money(x.commission),pct(x.commissionRate),money(x.pg),pct(x.pgRate),pct(x.discountRate),pct(x.deliveryRate),pct(x.vatRate),pct(x.adRate),pct(x.netRate)])tr.append(node('td',v));tb.append(tr)}tableEl.append(tb);scroll.append(tableEl);body.append(scroll);
+   const details=node('details');details.append(node('summary','선택 구간 원본 매출일·기간별 내역 '+g.rows.length+'개'));const sc=node('div',null,'ksr-scroll'),t=node('table'),h=node('tr');for(const v of ['매출일/기간','상품매출','중개료','할인','배달비','결제수수료','부가세','가게배달팁','광고비','정산액'])h.append(node('th',v));t.append(h);
+   for(const r of g.rows){const z=stats([r],ch),tr=node('tr');for(const v of [r.start+(r.start!==r.end?' ~ '+r.end:''),money(z.gross),money(z.commission),money(z.discount),money(z.delivery),money(z.pg),money(z.vat),money(z.tip),money(z.ad),money(z.net)])tr.append(node('td',v));t.append(tr)}sc.append(t);details.append(sc);body.append(details);
+   if(current&&ch==='all'){body.append(node('h3','현재 정산분석 선택기간 · 별도 참고'),note(current.period+' · '+(current.estimated?'예상 포함':'수집자료 기준')+' · 상품매출 '+money(current.gross)+' · 중개료 비중 '+pct(ratio(current.commission,current.gross))+' · 결제수수료 비중 '+pct(ratio(current.pg,current.gross))+' · 광고비 차감 후 정산율 '+pct(current.netRate)+'. 과거 엑셀과 비용 분류 및 기간이 다를 수 있어 직접 합산하지 않습니다.'));}
+   body.append(note('모든 비중은 기간 합계 금액 ÷ 상품매출 합계 기준(가중평균). 원본 집계구간은 월 경계가 섞일 수 있으며 달력월 모드는 경계 구간을 별도로 표시합니다. 날짜별로 임의 배분하지 않습니다. 원본 공란은 합계에서 0처럼 취급되나 실제 0원 여부는 확인되지 않았습니다. 과거 엑셀은 배달팁 할인 항목이 별도 분리되어 있지 않습니다.'));
+  }
+  grouping.onchange=channel.onchange=metric.onchange=selected.onchange=render;read();
+ }
+ root.ksSettlementReference180={mount,validate,stats,groups};
+})(window);
