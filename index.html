@@ -2504,7 +2504,7 @@ e('cpJsonImport').onclick=()=>{if(busy||dirty.size)return status('작업 또는 
 e('cpJsonFile').onchange=async()=>{const file=e('cpJsonFile').files[0];e('cpJsonFile').value='';if(!file||busy||dirty.size)return;busy=true;try{const session=await admin();if(file.size>20*1024*1024)throw Error('파일은 20MB 이하만 가능합니다');const raw=JSON.parse(await file.text());const list=Array.isArray(raw)?raw:raw.reviews;if(!Array.isArray(list)||!list.length||list.length>10000)throw Error('쿠팡 리뷰 JSON 형식 확인');for(const r of list){if(!r||r.platform!=='coupang'||r.store_id!=='1008661'||typeof r.review_key!=='string'||r.review_key!==[r.store_id,r.order_date,r.order_number,r.review_date].join(':')||!/^1008661:\d{4}-\d{2}-\d{2}:[A-Z0-9]+:\d{4}-\d{2}-\d{2}$/.test(r.review_key)||!Number.isInteger(r.rating)||r.rating<1||r.rating>5||typeof r.nickname!=='string'||typeof r.review_text!=='string'||!['candidate','unanswered','unknown'].includes(r.reply_status)|| (r.reply_status==='candidate'&&(typeof r.reply_candidate!=='string'||!r.reply_candidate.trim()))||(r.reply_status==='unanswered'&&r.reply_available!==true))throw Error('잘못된 리뷰 형식: 저장하지 않았습니다');}const unique=[...new Map(list.map(r=>[r.review_key,r])).values()];if(!confirm(`쿠팡 리뷰 ${unique.length}건을 불러올까요? 기존 리뷰는 삭제하지 않습니다.`))return;status('JSON 리뷰 저장 중…');await syncCp(unique,session,'JSON 불러오기');}catch(err){status('JSON 불러오기 실패: '+err.message)}finally{busy=false}};
 e('cpLatest').onclick=()=>cpAction('KS_CP_LATEST');e('cpRegister').onclick=()=>cpAction('KS_CP_QUEUE');e('cpSync').onclick=()=>cpAction('KS_CP_READ');
 db.auth.onAuthStateChange((event,session)=>{if(!session){seq++;rows=[];paged=false;summary=null;matching=0;viewKey='';window.ksReviewPage57.expire(true);dirty.clear();cpEdits.clear();render();e('cpActions').hidden=true;}else if(!e('cpPanel').hidden&&!busy&&!dirty.size&&event==='SIGNED_IN')setTimeout(()=>{if(!busy&&!dirty.size)load()},0)});
-</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.170";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
+</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.171";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
 .ask-answer-actions{display:flex;justify-content:flex-end;margin-top:6px}.ask-answer-actions [hidden],#storeAskAnswer[hidden]{display:none!important}
 @media(max-width:760px){
  main{width:100%;padding:0 8px!important;margin:12px auto!important}header{padding:14px 12px!important}#app,.main-view,.panel,.purchase-section,form,fieldset{min-width:0;max-width:100%}
@@ -3338,7 +3338,7 @@ e('logout').addEventListener('click',()=>{cache.clear();e('ksMSResults').replace
  function make(tag,cls){const n=document.createElement(tag);if(cls)n.className=cls;return n}
  function select(list,label){const n=make('select');n.setAttribute('aria-label',label);for(const [k,v] of list){const o=make('option');o.value=k;o.textContent=v;n.append(o)}return n}
  const nav=make('div','ksSalesNav61 ks1493nav');nav.setAttribute('role','group');nav.setAttribute('aria-label','매출 분류');nav.hidden=true;
- const live=btn('실시간매출 · 주문관리',()=>go('live')),ss=btn('매출분석',()=>go('sales')),aa=btn('광고분석',()=>go('ads')),mm=btn('메뉴분석',()=>go('menu'));nav.append(live,ss,aa,mm);
+ const live=btn('실시간매출 · 주문관리',()=>go('live')),ss=btn('매출분석',()=>go('sales')),aa=btn('광고분석',()=>go('ads')),mm=btn('메뉴분석',()=>go('menu'));const settle=btn('정산분석',()=>go('settlement'));nav.append(live,ss,aa,mm,settle);
  const filters=make('div','ks1493filters');filters.hidden=true;
  const selectRow=make('div','ks1493filterRow'),periodSelect=select(options,'조회 기간'),channelSelect=select(channels,'플랫폼'),apply=btn('조회',()=>applyFilters());
  const dateRow=make('div','ks1493filterDates'),from=make('input'),to=make('input');for(const x of [from,to]){x.type='date';x.max=window.ksSalesToday()}
@@ -3376,7 +3376,7 @@ e('logout').addEventListener('click',()=>{cache.clear();e('ksMSResults').replace
  }
  function placeNav(mode){
   if(!mode)return;
-  const root=mode==='live'||mode==='cancel'?rt:sales;
+  const root=mode==='live'||mode==='cancel'||mode==='settlement'?rt:sales;
   const head=root.querySelector(':scope > .ksPage46');
   if(head){if(root.firstElementChild!==head)root.prepend(head);head.hidden=false;if(head.nextElementSibling!==nav)head.after(nav)}
   else if(root.firstElementChild!==nav)root.prepend(nav);
@@ -3384,17 +3384,17 @@ e('logout').addEventListener('click',()=>{cache.clear();e('ksMSResults').replace
   const heading=head?.querySelector('h1');if(heading)heading.textContent='매출';
   const desc=head?.querySelector('p');if(desc)desc.hidden=true;
  }
- function current(){if(!rt.classList.contains('hidden'))return comp.classList.contains('ksOff46')?'live':'cancel';if(!sales.classList.contains('hidden'))return menu.hidden?(adMode?'ads':'sales'):'menu';return '';}
+ function current(){if(!rt.classList.contains('hidden'))return rt.classList.contains('ksSettlementActive171')?'settlement':comp.classList.contains('ksOff46')?'live':'cancel';if(!sales.classList.contains('hidden'))return menu.hidden?(adMode?'ads':'sales'):'menu';return '';}
  function sync(){
   if(switching)return;
-  const mode=current(),isStats=mode==='sales'||mode==='ads'||mode==='menu',changed=active!==mode;if(changed){applySeq++;applying=false;active=mode;}
+  const mode=current(),isStats=mode==='sales'||mode==='ads'||mode==='menu',changed=active!==mode;if(mode!=='settlement'&&rt.classList.contains('ksSettlementActive171')){rt.classList.remove('ksSettlementActive171');window.ksSettlement171?.hide();}if(changed){applySeq++;applying=false;active=mode;}
   placeNav(mode);nav.hidden=!mode;filters.hidden=!isStats;app.dataset.ksSalesMode61=mode;
   if(isStats){syncInputs(mode,state[mode]);showFilters(mode);}
-  for(const [b,on] of [[live,mode==='live'||mode==='cancel'],[ss,mode==='sales'],[aa,mode==='ads'],[mm,mode==='menu']])b.setAttribute('aria-pressed',String(on));
+  for(const [b,on] of [[live,mode==='live'||mode==='cancel'],[ss,mode==='sales'],[aa,mode==='ads'],[mm,mode==='menu'],[settle,mode==='settlement']])b.setAttribute('aria-pressed',String(on));
    if(mode==='ads'&&changed)window.ksAdAnalysis14149?.show();
  }
  function go(mode){
-  if(switching)return;switching=true;adMode=mode==='ads';if(adMode)window.ksAdAnalysis14149?.clear();app.dataset.ksSalesRouting1493=mode;
+  if(switching)return;if(mode==='settlement'){if(!window.ksSettlement171){alert('정산분석 화면을 불러오지 못했습니다. 새로고침하세요.');return;}if(rt.classList.contains('hidden')||comp.classList.contains('ksOff46')===false)go('live');if(rt.classList.contains('hidden'))return;rt.classList.add('ksSettlementActive171');sync();window.ksSettlement171.show();window.scrollTo({top:0,behavior:'instant'});return;}if(rt.classList.contains('ksSettlementActive171')){rt.classList.remove('ksSettlementActive171');window.ksSettlement171?.hide();}switching=true;adMode=mode==='ads';if(adMode)window.ksAdAnalysis14149?.clear();app.dataset.ksSalesRouting1493=mode;
   try{
    if(mode==='live'||mode==='cancel'){const wasHidden=rt.classList.contains('hidden');const target=mode==='live'?liveLegacy:cancelLegacy;if(target)target.click();printer.classList.toggle('ksOff46',mode==='cancel');comp.classList.toggle('ksOff46',mode!=='cancel');if(wasHidden)old.click();else if(mode==='live')window.ksRefreshRealtime59?.();}
    else{const st=state[mode];if(st.kind!=='custom'&&st.kind!=='all'){const r=rangeFor(st.kind,window.ksSalesToday());if(r){[st.from,st.to]=r;draft[mode]={...st}}}syncInputs(mode,st);
@@ -3406,6 +3406,7 @@ e('logout').addEventListener('click',()=>{cache.clear();e('ksMSResults').replace
  }
  // Capture a genuine sidebar click so opening Sales does not also fetch statistics first.
  main.addEventListener('click',ev=>{if(!switching){ev.preventDefault();ev.stopImmediatePropagation();go('live');}},true);for(const b of app.querySelectorAll(':scope > .main-tabs [data-main-tab]'))b.addEventListener('click',()=>{if(!switching)requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'instant'}));},true);
+ window.ksOpenSettlement171=()=>go('settlement');
  const observer=new MutationObserver(sync);for(const n of [rt,sales,comp,menu])observer.observe(n,{attributes:true,attributeFilter:['class','hidden']});
  const header=document.querySelector('body>header');function stickyTop(){const pos=header&&getComputedStyle(header).position;document.documentElement.style.setProperty('--ks1493stickyTop',header&&['sticky','fixed'].includes(pos)?Math.ceil(header.getBoundingClientRect().height)+'px':'0px');}
  if(header&&window.ResizeObserver)new ResizeObserver(stickyTop).observe(header);window.addEventListener('resize',stickyTop,{passive:true});stickyTop();
@@ -3775,4 +3776,4 @@ html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total .cal-date{flex:
 #app #homeView .ksCalendarNav162>button:hover{background:#edf4ff!important}
 #app #homeView .ksCalendarNav162>button:focus-visible{outline:2px solid #3182f6;outline-offset:1px}
 @media(max-width:600px){#app #homeView .ksCalendarHeader162{gap:4px;margin-bottom:9px}#app #homeView .ksCalendarNav162>button{width:40px!important;min-width:40px!important;height:40px!important;min-height:40px!important}#app #homeView .ksCalendarNav162>strong{font-size:15px}}
-</style></body></html>
+</style><script src="settlement-v14171.js?v=14.171"></script></body></html>
