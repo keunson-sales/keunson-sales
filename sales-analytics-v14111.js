@@ -45,7 +45,20 @@ function hourlyCompare(rows,previous,walkin,priorWalkin,step,offset){
  return {full,current:hourlySeries(a,walkin,step),previous:hourlySeries(b,priorWalkin,step),paired:a.length};
 }
 function hourlyAveragePoints(cur,prev,field){return cur.points.map((r,i)=>({...r,v:cur.dates?r[field]/cur.dates:null,p:prev?.dates?prev.points[i][field]/prev.dates:null}));}
-root.ksAnalytics14111={metrics,completed,comparison,eventMap,effect,hourlySeries,hourlyCompare,hourlyAveragePoints};
+function hourlyDiscount225(rows,data,ch,from,to){
+ const dates=new Set(data?.coveredDates||[]),byDay=new Map();
+ for(const o of data?.orders||[]){const d=day(o.t);if(!byDay.has(d))byDay.set(d,[]);byDay.get(d).push(o)}
+ const counts=Array.from({length:24},()=>new Map()),amounts=new Set(),verified=[];
+ const eligible=rows.filter(r=>r.channel===ch&&r.sale_date>=from&&r.sale_date<=to);
+ for(const r of eligible){if(!dates.has(r.sale_date))continue;const list=byDay.get(r.sale_date)||[],gross=list.reduce((n,o)=>n+o.gross,0);
+  if(gross!==root.ksFulfilment14109.dailyProduct(r)-Number(r._recookGross14102||0)||list.length!==Number(r.orders)-Number(r._recookBillCount14103||0))continue;
+  verified.push(r.sale_date);
+  for(const o of list){const h=new Date(o.t+32400000).getUTCHours(),k=o.discount==null?'unknown':o.discount;amounts.add(k);counts[h].set(k,(counts[h].get(k)||0)+1)}
+ }
+ const keys=[...amounts].sort((a,b)=>a==='unknown'?1:b==='unknown'?-1:a-b);
+ return {keys,counts,verified,eligible:eligible.length};
+}
+root.ksAnalytics14111={metrics,completed,comparison,eventMap,effect,hourlySeries,hourlyCompare,hourlyAveragePoints,hourlyDiscount225};
 if(typeof document==='undefined')return;
 const E=id=>document.getElementById(id), el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x}, add=(p,tag,t,cls)=>{const x=el(tag,t,cls);p.append(x);return x}, colors={ad:'#8657d9',discount:'#3182f6',weather:'#d97706',holiday:'#dc5555',event:'#0d9488',store:'#64748b'}, labels={ad:'광고',discount:'할인',weather:'날씨',holiday:'특별일',event:'행사',store:'매장'};
 let model=null,tab='sales',host=null,body=null,summary=null,buttons=[],kind='hourly',salesKind='hourly',otherKind='daily',eventOn=true,selected=null,hourStep=1,hourlyRun=0,hourCompareMode='none',hourChartId=0;
@@ -100,13 +113,34 @@ function hourlyPanel(p){
  compare.onchange=()=>{hourCompareMode=compare.value;snapshot=null;load()};
  if(current.from<=current.to&&active())load();else note.textContent='완료된 조회 날짜가 없습니다.';
 }
+function discountHours225(p){
+ const current=model,ch=current.channel;if(!['baemin','coupang'].includes(ch))return;
+ const block=add(p,'section',null,'kaSection');add(block,'h3','시간대별 할인금액 적용 주문건수');
+ const from=current.from<'2026-12-01'?'2026-12-01':current.from,to=current.selectedTo>current.today?current.today:(current.selectedTo||current.to);
+ const note=add(block,'p','고객 할인금액 기준 · 시간대별 주문 건수 · 재조리 및 취소 제외','kaNote'),out=add(block,'div');
+ if(!from||!to||from>to){note.textContent='2026년 12월 1일 이후 주문부터 조회할 수 있습니다.';return}
+ if((Date.parse(to)-Date.parse(from))/86400000>92){note.textContent='상세 주문 조회는 최대 93일입니다. 기간을 줄여 주세요.';return}
+ note.textContent='주문 자료 확인 중…';
+ Promise.resolve().then(()=>current.loadDiscountOrders(from,to,ch)).then(data=>{
+  if(model!==current||!block.isConnected)return;
+  const r=hourlyDiscount225(current.discountRows||current.rows,data,ch,from,to);
+  note.textContent=from+' ~ '+to+' · 확인 '+r.verified.length+'/'+r.eligible+'일 · 고객 상품 할인 기준 · 재조리·취소 제외'+(r.verified.length<r.eligible?' · 미확인 날짜 제외':'')+(to===current.today?' · 오늘은 현재까지':'');
+  if(!r.verified.length){add(out,'p','일별 주문 합계와 대조 가능한 상세 자료가 없습니다.','kaNote');return}
+  const keys=r.keys,wrap=add(out,'div',null,'scroll ka225scroll');wrap.style.cssText='overflow-x:auto;max-width:100%;min-width:0;';const t=add(wrap,'table');t.style.cssText='width:100%;min-width:max-content;border-collapse:separate;border-spacing:0;font-size:12px;';const hr=t.createTHead().insertRow();
+  function cell(tr,tag,label,sticky=false){const c=add(tr,tag,String(label));c.style.cssText='padding:8px 10px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;'+(sticky?'position:sticky;left:0;z-index:1;background:var(--ks-surface,#fff);text-align:left;':'');return c}
+  cell(hr,'th','시간대',true);for(const k of keys)cell(hr,'th',k==='unknown'?'미확인':k===0?'할인 없음':won(k));cell(hr,'th','합계');
+  const body=t.createTBody(),totals=new Map(keys.map(k=>[k,0]));let grand=0;
+  for(let h=0;h<24;h++){const tr=body.insertRow();cell(tr,'td',String(h).padStart(2,'0')+'시',true);let total=0;for(const k of keys){const n=r.counts[h].get(k)||0;totals.set(k,totals.get(k)+n);total+=n;const td=cell(tr,'td',n||'–');if(n){td.style.background='rgba(49,130,246,'+Math.min(.22,.035+n*.012)+')';td.style.fontWeight='600'}else td.style.color='var(--ks-muted,#94a3b8)'}grand+=total;cell(tr,'td',fmt(total)).style.fontWeight='700'}
+  const foot=t.createTFoot().insertRow();cell(foot,'th','합계',true);for(const k of keys)cell(foot,'th',fmt(totals.get(k)));cell(foot,'th',fmt(grand));
+ }).catch(()=>{if(model===current&&block.isConnected)note.textContent='주문 상세 조회 실패 · 상단 조회를 다시 실행해 주세요.'});
+}
 function paint(){hourlyRun++;if(!host||!model)return;const sales=E('salesView');sales.dataset.kaTab=tab;buttons.forEach(([k,b])=>b.setAttribute('aria-pressed',String(k===tab)));summary.replaceChildren();body.replaceChildren();const rows=model.rows,m=metrics(rows),cmp=comparison(rows,model.previous,model.range,model.today),cm=metrics(cmp.current),pm=metrics(cmp.previous);const hero=add(summary,'div',null,'kaHero');add(hero,'small','선택 기간 누적 매출');add(hero,'strong',won(m.sales));add(hero,'p',cmp.label+' · '+(pm.sales>0&&cm.sales!=null&&cmp.complete?pct((cm.sales-pm.sales)/pm.sales*100)+' 전월 동기간 대비':'동기간 비교 자료 부족'),'kaNote');cards(summary,[['일평균 매출',won(m.avg)],['주문건수',m.orders==null?'—':fmt(m.orders)+'건'],['객단가',won(m.aov)],['고객 할인금액',won(m.disc)],['고객 할인율',pct(m.discountRate)],['일평균 주문',m.days&&m.orders!=null?(m.orders/m.days).toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1})+'건':'—']]);
 
  const events=eventMap(rows,model.settings,root.__marketingLive,root.__marketingPromos,root.__ksBusinessEvents,root.__homeTrendData,model.channel);const daily=group(rows,r=>r.sale_date),monthly=group(rows,r=>r.sale_date.slice(0,7));const pMap=new Map(group(cmp.previous,r=>r.sale_date.slice(8)).map(([d,rs])=>[d,metrics(rs)]));
  const groupEvents=rs=>[...new Set(rs.map(r=>r.sale_date))].flatMap(d=>(events.get(d)||[]).map(e=>({...e,t:d+' · '+e.t})));const points=field=>{if(kind==='monthly')return monthly.map(([d,rs])=>({label:d.slice(2),date:d,v:metrics(rs)[field],events:groupEvents(rs)}));if(kind==='weekly')return group(rows,r=>shift(r.sale_date,-((new Date(r.sale_date+'T00:00:00Z').getUTCDay()+6)%7))).map(([d,rs])=>({label:d.slice(5),date:d,v:metrics(rs)[field],events:groupEvents(rs)}));return daily.map(([d,rs])=>({label:d.slice(5),date:d,v:metrics(rs)[field],p:cmp.current.some(r=>r.sale_date===d)?pMap.get(d.slice(8))?.[field]??null:null}))};
  if(tab==='sales'||tab==='discount'){const head=add(body,'div',null,'kaHead');const select=add(head,'select');for(const [k,v] of (tab==='sales'?[['daily','일별'],['weekly','주별'],['monthly','월별'],['hourly','시간대별']]:[['daily','일별'],['weekly','주별'],['monthly','월별']])){const o=add(select,'option',v);o.value=k}select.value=kind;select.onchange=()=>{kind=select.value;keepPosition(paint)};const l=add(head,'label');const check=add(l,'input');check.type='checkbox';check.checked=eventOn;check.style.width='auto';l.append(document.createTextNode(' 이벤트 표시'));check.disabled=kind==='hourly';check.onchange=()=>{eventOn=check.checked;keepPosition(paint)}}
- if(tab==='sales'){if(kind==='hourly')hourlyPanel(body);else chart(body,'매출 추이',points('sales'),events,'sales',kind==='daily');const sec=add(body,'div',null,'kaSection');add(sec,'h3','판매채널별 매출');for(const [ch,rs] of group(rows,r=>r.channel).sort((a,b)=>sum(b[1],'sales')-sum(a[1],'sales'))){const x=metrics(rs);add(sec,'p',(names[ch]||ch)+' · '+won(x.sales)+' · '+pct(ratio(x.sales,m.sales)));const b=add(sec,'div',null,'kaBar');add(b,'i').style.width=(ratio(x.sales,m.sales)||0)+'%'}add(body,'h3','요일별 평균매출');table(body,['요일','평균매출','평균 주문'],weekdays.map((d,i)=>{const a=metrics(rows.filter(r=>new Date(r.sale_date+'T00:00:00Z').getUTCDay()===i));return [d,won(a.avg),a.days?fmt(a.orders/a.days):'—']}));if(kind!=='hourly')chart(body,'주문건수 추이',points('orders'),events,'orders');}
- else if(tab==='discount'){cards(body,[['확인 고객 할인',won(m.disc)],['할인율',pct(m.discountRate)],['할인 확인 상품매출',won(m.discountGross||null)]]);add(body,'p','2026-12-01 이후 확인된 자동수집 주문의 고객 할인 기준. 본사·플랫폼 지원금 및 미확인 할인은 실제 매장 부담으로 단정하지 않습니다.','kaNote');chart(body,'할인율 추이',points('discountRate'),events,'discountRate');table(body,['채널','고객 할인','할인율'],group(rows,r=>r.channel).map(([ch,rs])=>{const a=metrics(rs);return [names[ch]||ch,won(a.disc),pct(a.discountRate)]}));}
+ if(tab==='sales'){if(kind==='hourly'){hourlyPanel(body);discountHours225(body)}else chart(body,'매출 추이',points('sales'),events,'sales',kind==='daily');const sec=add(body,'div',null,'kaSection');add(sec,'h3','판매채널별 매출');for(const [ch,rs] of group(rows,r=>r.channel).sort((a,b)=>sum(b[1],'sales')-sum(a[1],'sales'))){const x=metrics(rs);add(sec,'p',(names[ch]||ch)+' · '+won(x.sales)+' · '+pct(ratio(x.sales,m.sales)));const b=add(sec,'div',null,'kaBar');add(b,'i').style.width=(ratio(x.sales,m.sales)||0)+'%'}add(body,'h3','요일별 평균매출');table(body,['요일','평균매출','평균 주문'],weekdays.map((d,i)=>{const a=metrics(rows.filter(r=>new Date(r.sale_date+'T00:00:00Z').getUTCDay()===i));return [d,won(a.avg),a.days?fmt(a.orders/a.days):'—']}));if(kind!=='hourly')chart(body,'주문건수 추이',points('orders'),events,'orders');}
+ else if(tab==='discount'){cards(body,[['확인 고객 할인',won(m.disc)],['할인율',pct(m.discountRate)],['할인 확인 상품매출',won(m.discountGross||null)]]);add(body,'p','2026-12-01 이후 확인된 자동수집 주문의 고객 할인 기준. 본사·플랫폼 지원금 및 미확인 할인은 실제 매장 부담으로 단정하지 않습니다.','kaNote');chart(body,'할인율 추이',points('discountRate'),events,'discountRate');table(body,['채널','고객 할인','할인율'],group(rows,r=>r.channel).map(([ch,rs])=>{const a=metrics(rs);return [names[ch]||ch,won(a.disc),pct(a.discountRate)]}));discountHours225(body);}
 }
-root.ksAnalytics14111.update=m=>{const next={...m,rows:completed(m.rows,m.today)};model=next;mount();keepPosition(paint)};root.ksAnalytics14111.refresh=()=>{if(host&&model&&E('app')?.dataset.ksSalesMode61==='sales')keepPosition(paint)};root.ksAnalytics14111.clear=()=>{hourlyRun++;model=null;if(summary)summary.replaceChildren();if(body)body.replaceChildren()};root.addEventListener('calendar-ad-update',root.ksAnalytics14111.refresh);
+root.ksAnalytics14111.update=m=>{const next={...m,discountRows:m.rows,rows:completed(m.rows,m.today)};model=next;mount();keepPosition(paint)};root.ksAnalytics14111.refresh=()=>{if(host&&model&&E('app')?.dataset.ksSalesMode61==='sales')keepPosition(paint)};root.ksAnalytics14111.clear=()=>{hourlyRun++;model=null;if(summary)summary.replaceChildren();if(body)body.replaceChildren()};root.addEventListener('calendar-ad-update',root.ksAnalytics14111.refresh);
 })(window);
