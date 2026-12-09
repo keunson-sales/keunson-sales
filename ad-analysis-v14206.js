@@ -162,7 +162,7 @@ function timelineProfit206(m,from,to){
  // Reuse the investment section's already fetched data if its month coverage matches.
  if(invResult&&!invResult.error&&invResult.rows&&invResult.rates){const [, ,a,b]=String(invResult.key||'').split('|');if(a<=calFrom&&b===end){const rows=investDaily(invResult.rows,invResult.rates,invCost,from,end).filter(x=>x.ch==='baemin');return {key,rows};}}
  const base=rawModel,job={key};bidProfitPending206=job;
- Promise.resolve().then(()=>m.loadInvestment(calFrom,end)).then(data=>{if(rawModel===base&&bidProfitPending206===job)bidProfitData206={key,rows:investDaily(data.rows,data.rates,invCost,from,end).filter(x=>x.ch==='baemin')};}).catch(()=>{if(rawModel===base&&bidProfitPending206===job)bidProfitData206={key,error:true};}).finally(()=>{if(bidProfitPending206===job){bidProfitPending206=null;if(rawModel===base)paint()}});
+ Promise.resolve().then(()=>m.loadInvestment(calFrom,end)).then(data=>{if(rawModel===base&&bidProfitPending206===job)bidProfitData206={key,rows:investDaily(data.rows,data.rates,invCost,calFrom,end).filter(x=>x.ch==='baemin')};}).catch(()=>{if(rawModel===base&&bidProfitPending206===job)bidProfitData206={key,error:true};}).finally(()=>{if(bidProfitPending206===job){bidProfitPending206=null;if(rawModel===base)paint()}});
  return null;
 }
 function timeline204(sec,m,rows,history){
