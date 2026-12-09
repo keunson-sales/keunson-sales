@@ -9,9 +9,10 @@ function classify(r){
  if(/포장|픽업|pickup|takeout/i.test(k)||ch==='naver'||ch==='walkin'||r.source==='pos'||r.source==='kiosk')return 'pickup';
  const store=/가게배달|매장배달|store_delivery/i.test(k),platform=/배민배달|요기배달|땡배달|쿠팡이츠배달|플랫폼배달|한집배달|알뜰배달|platform_delivery/i.test(k);
  if(ch==='baemin'){
-  if((id.startsWith('T')&&store)||(id.startsWith('B')&&platform)||store&&platform)return 'unknown';
-  if(id.startsWith('B')&&(store||k==='배달주문전표'))return 'store';
-  if(id.startsWith('T')&&platform)return 'platform';
+  // V14.210: delivery prefix after pickup and recook exclusion.
+  if(id.startsWith('T'))return 'platform';
+  if(id.startsWith('B'))return 'store';
+  if(store&&platform)return 'unknown';
   if(store&&!/추정/.test(k))return 'store';
   if(platform)return 'platform';
   return 'unknown';

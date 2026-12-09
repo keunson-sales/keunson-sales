@@ -57,7 +57,15 @@ function costFor(items,snaps,from,to){
  const value=cumulative-prior.reduce((n,x)=>n+Number(x.cumulative_amount),0);
  return {...extra,value,coveredTo:asOf,reason:'운영비 → 배달대행사 누적 실적비 · '+from+' ~ '+asOf+' 실제 비용'+(asOf<to?' (이후 비용 미입력)':'')};
 }
-root.ksStoreDelivery14105={classify,summarize,costFor,customerPayment};
+// V14.210: independently expose known amounts; flag incomplete averages.
+function perOrderCosts(stats,c){
+ const matched=c.coveredTo?Object.entries(stats.days).filter(([d])=>d<=c.coveredTo).map(([,v])=>v):[];
+ const sum=k=>matched.reduce((n,v)=>n+(Number(v[k])||0),0);
+ const count=sum('count'),fee=sum('fee'),missing=sum('missing'),unknown=sum('unknown');
+ const ready=c.value!=null&&count>0&&!!c.coveredTo,net=ready?c.value-fee:null;
+ return {count,fee,missing,unknown,ready,net,per:ready?[c.value/count,fee/count,net/count]:[null,null,null],provisional:[unknown>0,missing>0||unknown>0,missing>0||unknown>0]};
+}
+root.ksStoreDelivery14105={classify,summarize,costFor,customerPayment,perOrderCosts};
 if(typeof document==='undefined')return;
 const node=(tag,t)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;return x};
 const button=(t,fn)=>{const b=node('button',t);b.type='button';b.className='secondary';b.onclick=fn;return b};
@@ -107,7 +115,7 @@ function show(mode){
  const status=node('p');status.className='hint';status.setAttribute('role','status');const body=node('div');d.append(status,body);
  const note=node('p','배달대행 비용은 운영비의 배달대행사 누적 실적비를 그대로 사용합니다. 별도 입력할 필요가 없습니다. 배달비 수입에는 전화배달과 요기요 지원 표시액을 합산하며 취소·재조리·미수집 주문은 제외합니다.');note.className='hint';d.append(note);
  function table(title,headers,rows){body.append(node('h4',title));const w=node('div');w.className='scroll';const t=node('table');const h=t.createTHead().insertRow();for(const v of headers)h.append(node('th',v));const b=t.createTBody();for(const r of rows){const tr=b.insertRow();for(const v of r)tr.append(node('td',String(v)))}w.append(t);body.append(w)}
- function paint(data){body.replaceChildren();const {total:a,by,days}=data.stats,c=data.cost;const matched=c.coveredTo?Object.entries(days).filter(([k])=>k<=c.coveredTo).map(([,v])=>v):[];const matchedFee=matched.reduce((n,v)=>n+v.fee,0),matchedCount=matched.reduce((n,v)=>n+v.count,0),matchedOK=matched.length>0&&matched.every(v=>!v.missing&&!v.unknown);const net=matchedOK&&c.value!=null?c.value-matchedFee:null;
+ function paint(data){body.replaceChildren();const {total:a,by,days}=data.stats,c=data.cost;const m=perOrderCosts(data.stats,c),{count:matchedCount,ready,net,per,provisional}=m;
  body.append(node('h4','가게배달 주문 현황'));
  const grid=node('div');grid.className='ksDeliverySummary118';
  for(const [k,v] of [['주문건수',a.count+'건'],['대행사 배달비',money(c.value)],['배달비 수입',money(a.fee)]]){
@@ -117,13 +125,13 @@ function show(mode){
  const cutoff=node('p',c.coveredTo?'대행사 배달비는 '+c.coveredTo+'까지 입력된 금액입니다.'+(c.coveredTo<to.value?' (이후 비용 미입력)':''):'대행사 배달비: '+(c.reason||'입력 기준일 미확인'));cutoff.className='hint';body.append(cutoff);
  if(a.missing||a.unknown||a.inferred){const warn=node('p',[a.missing?'고객 배달비 미확인 '+a.missing+'건':null,a.unknown?'주문 유형 확인 필요 '+a.unknown+'건 (가게배달 집계 제외)':null,a.inferred?'가게배달 추정 '+a.inferred+'건':null].filter(Boolean).join(' · '));warn.className='hint';body.append(warn)}
  body.append(node('h4','주문 1건당 배달비'));
- const ready=c.value!=null&&matchedOK&&matchedCount>0;
- const per=ready?[c.value/matchedCount,matchedFee/matchedCount,net/matchedCount]:[null,null,null];
- const basis=node('p',c.coveredTo?c.coveredTo+'까지 · 비용 반영 주문 '+matchedCount+'건 기준'+(ready?'':' (비교 불가)'):'비용 입력 기준일 미확인');basis.className='hint';body.append(basis);
+ const issues=[m.missing?'고객 배달비 미확인 '+m.missing+'건':'',m.unknown?'배달 유형 미확인 '+m.unknown+'건 (주문수 제외)':''].filter(Boolean);
+ const basis=node('p',c.coveredTo?c.coveredTo+'까지 · 비용 반영 주문 '+matchedCount+'건 기준'+(ready?(issues.length?' · 일부 잠정':''):' · '+(c.value==null?'비용 미확인':'가게배달 주문 없음')):'비용 입력 기준일 미확인 · '+(c.reason||'비용 미입력'));basis.className='hint';body.append(basis);
+ if(issues.length){const why=node('p',issues.join(' · ')+' · 확인된 주문 및 배달비만 계산하며 미확인 수입은 합산하지 않습니다. 배달 유형 미확인 시 주문당 평균도 달라질 수 있습니다.');why.className='hint';body.append(why)}
  const scale=Math.max(1,...per.map(v=>Math.abs(v??0)));
  const bars=node('div');bars.className='ksDeliveryBars118';
  for(const [i,k] of ['실제 배달대행비','배달비 수입','매장 부담'].entries()){
-   const line=node('div'),label=node('div'),strong=node('strong',money(per[i]));label.className='ksDeliveryBarLabel118';label.append(node('span',k),strong);line.append(label);
+   const line=node('div'),label=node('div'),strong=node('strong',money(per[i])+(per[i]!=null&&provisional[i]?' (잠정)':''));label.className='ksDeliveryBarLabel118';label.append(node('span',k),strong);line.append(label);
    if(per[i]!=null){const track=node('div'),fill=node('div');track.className='ksDeliveryTrack118';fill.className='ksDeliveryFill118 ksDeliveryFill118-'+i;fill.style.width=(Math.abs(per[i])/scale*100)+'%';track.setAttribute('aria-hidden','true');track.append(fill);line.append(track)}
    bars.append(line);
  }
