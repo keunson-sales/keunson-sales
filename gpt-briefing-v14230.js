@@ -43,7 +43,7 @@ const style=node('style');style.textContent=`
 #app #ksGptChannels231 .ksChannelGoal1498{padding:10px 0;border-bottom:1px solid var(--ks-line,#e4e9f1);min-width:0}
 #app #ksGptChannels231 .ksChannelGoal1498:last-of-type{border-bottom:0}
 
-#aiView .ksGptBody230 .ksChannelHead1498 h2{font-size:inherit}#aiView .ksGptBody230 .aiHero44 h2{font-size:24px}#ksGptForecast231 p{margin:6px 0}#ksGptForecast231 .ksBriefText230{white-space:pre-wrap;overflow-wrap:anywhere}
+#aiView .ksGptBody230 .aiHero44 h2{font-size:24px}#ksGptForecast231 p{margin:6px 0}#ksGptForecast231 .ksBriefText230{white-space:pre-wrap;overflow-wrap:anywhere}
 `;document.head.append(style);
 let gptMode='today';
 let provider='gemini',meta=[],context=null,owner='',loadEpoch=0,loadedAt=0,loading=false,latestRows=[],detailsLoaded=false;
@@ -107,7 +107,7 @@ function drawGptChannels(host,toolbar,p,d){
  const data=context?.data?.owner===owner?context.data:null;
  const a=gptMode==='yesterday'?yesterday:gptMode==='week'?monday:d,b=gptMode==='yesterday'?yesterday:d;
  const actual=shared?.actual(data,a,b)||{values:{}};
- const valid=(g,total)=>g&&channelKeys1498.every(k=>Number.isSafeInteger(g[k])&&g[k]>=0)&&(!Number.isSafeInteger(total)||channelKeys1498.reduce((s,k)=>s+g[k],0)===total);
+ const valid=(g,total)=>g&&Number.isSafeInteger(total)&&total>=0&&channelKeys1498.every(k=>Number.isSafeInteger(g[k])&&g[k]>=0)&&channelKeys1498.reduce((s,k)=>s+g[k],0)===total;
  const forDay=day=>{
  const row=latestRows.find(r=>r.brief_date===day),f=row?.payload?.forecast||{},current=p.forecast||{};
  if(day<=d){const g=f.channels||f.channel_daily?.[day];return valid(g,f.sales)?g:null}
@@ -154,7 +154,8 @@ async function load(force=false){
 }
 function choose(p){provider=p;panel.dataset.ksAiProvider230=p;gem.setAttribute('aria-pressed',String(p==='gemini'));gpt.setAttribute('aria-pressed',String(p==='gpt'));body.hidden=p!=='gpt';if(p==='gpt'){display();if(loading&&!detailsLoaded){load(true);return}}else if(sharedSchedule&&content.contains(sharedSchedule))scheduleAnchor.after(sharedSchedule);if(!panel.classList.contains('hidden'))load()}
 gem.onclick=()=>choose('gemini');gpt.onclick=()=>choose('gpt');reload.onclick=()=>load(true);
-window.ksGptForecastContext230=(data,history)=>{context={data,history:Array.isArray(history)?history:[]};refreshAccuracy();if(provider==='gpt'&&owner&&data?.owner===owner){const host=$('ksGptChannels231'),toolbar=$('ksGptChannelModes231');if(host&&toolbar)drawGptChannels(host,toolbar,latestRows.find(r=>r.brief_date===date())?.payload||{},date());}};
+let gptActualSignature='';
+window.ksGptForecastContext230=(data,history)=>{context={data,history:Array.isArray(history)?history:[]};refreshAccuracy();if(provider==='gpt'&&owner&&data?.owner===owner&&!panel.classList.contains('hidden')){const d=date(),m=data.actualPeriod?.(d),signature=JSON.stringify([owner,d,m?.homeSales,m?.homeDifference,data.dayMap.get(d),data.dayMap.get(shift(d,-1))]);if(signature!==gptActualSignature){gptActualSignature=signature;display()}else{const host=$('ksGptChannels231'),toolbar=$('ksGptChannelModes231');if(host&&toolbar)drawGptChannels(host,toolbar,latestRows.find(r=>r.brief_date===d)?.payload||{},d);}}};
 window.addEventListener('ks-brief-owner1495',()=>{loadEpoch++;loading=false;owner='';meta=[];latestRows=[];loadedAt=0;detailsLoaded=false;context=null;refreshAccuracy();display();if(!panel.classList.contains('hidden'))setTimeout(()=>load(true),0)});
 new MutationObserver(()=>{if(!panel.classList.contains('hidden'))load()}).observe(panel,{attributes:true,attributeFilter:['class']});
 choose('gemini');refreshAccuracy();
