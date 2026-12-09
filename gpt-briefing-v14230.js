@@ -167,8 +167,8 @@ function display(){
  if(row)status.textContent='최종 갱신 '+new Date(row.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' · GPT 채팅 분석 결과 · 자동 실행 없음';
  renderGptCommon(p,d);
  visualSummary232(p,d);
- for(const [label,key] of [['향후 7일 예측','seven_days'],['확인해야 할 경영 이슈','issues'],['광고·할인·정산·수익성','profitability'],['인력·재고·발주·물류','operations'],['고객·메뉴·리뷰·지점 비교','customers'],['외부환경 및 경영일정','external'],['경영 변경 효과','changes'],['운영 변경 시뮬레이션','simulation'],['데이터 누락·가정·예측 신뢰도','limitations']])section(label,p[key]);
- const sources=node('section',null,'panel ksBriefSection230');sources.append(node('h3','분석 근거 및 외부 출처'));
+ for(const [label,key] of [['향후 7일 예측','seven_days'],['확인해야 할 경영 이슈','issues'],['광고·할인·정산·수익성','profitability'],['인력·재고·발주·물류','operations'],['고객·메뉴·리뷰·지점 비교','customers'],['외부환경 및 경영일정','external'],['경영 변경 효과','changes'],['운영 변경 시뮬레이션','simulation'],['데이터 누락·가정·예측 신뢰도','limitations']]){if(p[key]==null||p[key]===''||(Array.isArray(p[key])&&!p[key].length))continue;const detail=node('details',null,'panel ksBriefSection230');detail.append(node('summary',label));const el=section(label,p[key]);el.querySelector('h3')?.remove();el.classList.remove('panel');el.style.marginTop='10px';detail.append(el);content.append(detail);}
+ const sources=node('details',null,'panel ksBriefSection230');sources.append(node('summary','분석 근거 및 외부 출처'));
  for(const src of Array.isArray(p.sources)?p.sources:[]){if(typeof src==='string'){sources.append(node('p',src));continue}if(!src||typeof src!=='object')continue;let u;try{u=new URL(src.url)}catch{}if(u&&['https:','http:'].includes(u.protocol)){const a=node('a',src.title||u.hostname,'ksBriefLink230');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';sources.append(a)}else sources.append(node('p',src.title||'출처 확인 필요'))}
  if(!sources.querySelector('a,p'))sources.append(node('p','출처 미등록','hint'));content.append(sources);
 }
