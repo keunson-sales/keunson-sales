@@ -38,7 +38,7 @@ panel.prepend(style);
  async function dataset(id,lo,hi,force){
   if(!force&&cache&&cache.id===id&&cache.lo<=lo&&cache.hi>=hi&&Date.now()-cache.at<270000)return cache.promise;
   const at=Date.now(),low=lo+'T00:00:00+09:00',high=shift(hi,1)+'T00:00:00+09:00';
-  const rawPair=(async()=>{const hit=await window.ksSettlementRaw175?.(id,lo,hi);if(hit)return hit;return Promise.all([all(()=>db().from('printer_orders_v14').select('channel,order_id,ordered_at,kind,gross,discount,discount_known,tip').eq('owner_id',id).in('channel',['baemin','coupang']).gte('ordered_at',low).lt('ordered_at',high).order('ordered_at').order('channel').order('order_id')),
+  const rawPair=(async()=>{const hit=await window.ksSettlementRaw175?.(id,lo,hi);if(hit)return hit;return Promise.all([all(()=>db().from('printer_orders_v14').select('channel,order_id,ordered_at,kind,gross,discount,discount_known,tip,paid,delivery_base,delivery_discount').eq('owner_id',id).in('channel',['baemin','coupang']).gte('ordered_at',low).lt('ordered_at',high).order('ordered_at').order('channel').order('order_id')),
    all(()=>db().from('printer_adjustments_v16').select('channel,order_id,ordered_at,action,gross,discount,tip').eq('owner_id',id).in('channel',['baemin','coupang']).gte('ordered_at',low).lt('ordered_at',high).order('id'))]);})();
   const promise=Promise.all([rawPair,
    all(()=>db().from(table).select('order_date,order_id,ordered_at,fulfilment,gross,discount,commission,delivery_fee,tip_discount,pg_fee,vat,store_tip,direct_paid,net,deposit_date').eq('owner_id',id).gte('order_date',lo).lte('order_date',hi).order('order_date').order('order_id')),
@@ -51,7 +51,7 @@ panel.prepend(style);
  function build(raw,edits,actual,ad,comp=[],couponRows=null){
   const days=new Map(),map=new Map(edits.map(r=>[key(r),r])),compMap=new Map(comp.filter(r=>r.channel==='coupang'?['pending','approved','settled'].includes(r.status):['approved','settled'].includes(r.status)).map(r=>[key(r),r]));
   const get=(ch,d)=>{const k=ch+'|'+d;if(!days.has(k))days.set(k,{ch,d,raw:new Map(),real:new Map(),ad:null});return days.get(k)};
-  for(const r of raw){const x=map.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;const day=isoDay(r.ordered_at);get(r.channel,day).raw.set(r.order_id,x&&x.action!=='restore'?{...r,gross:x.gross,discount:x.discount,tip:x.tip,discount_known:x.discount!=null}:r)}
+  for(const r of raw){const x=map.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;const day=isoDay(r.ordered_at);get(r.channel,day).raw.set(r.order_id,x&&x.action!=='restore'?{...r,gross:x.gross,discount:x.discount,tip:x.tip,paid:null,discount_known:x.discount!=null}:r)}
   for(const a of actual)get('baemin',a.order_date).real.set(a.order_id,{...a,channel:'baemin'});
   for(const a of Array.isArray(couponRows)?couponRows:[]){const d=get('coupang',a.order_date);(d.couponRows??=[]).push(a);if(window.ksCoupangSettlement218.normal(a.status)){const adVat=Math.round(a.ad_fee/10),adGross=a.ad_fee+adVat;d.real.set(a.order_id,{...a,channel:'coupang',fulfilment:/포장|픽업/.test(a.order_type)?'pickup':'platform',discount:a.coupon+a.instant_discount,tip_discount:0,store_tip:0,direct_paid:0,actual_net:a.net,actual_ad:adGross,vat:a.vat-adVat,net:a.net+adGross});}}
   days.couponReadOK=Array.isArray(couponRows);days.couponReadError=couponRows?.error||'등록 자료를 읽지 못했습니다';
@@ -118,16 +118,35 @@ panel.prepend(style);
   const info=node('div',null,'ksReceiptTotals186');for(const [label,value] of [['주문시간',r.ordered_at?new Date(r.ordered_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):r.order_date],['상품매출',r.gross],['상품 할인',r.discount],['중개이용료',r.commission],['배달비',r.delivery_fee],['배달팁 할인비용 (부가세 별도)',r.tip_discount],['매장부담 배달 할인 (부가세 포함)',r.tip_discount==null?null:tipDiscountGross(r)],['총 매장부담 할인 (참고)',r.tip_discount==null||r.discount==null?null:discountTotal(r)],['결제수수료',r.pg_fee],['부가세',r.vat],['가게배달팁',r.store_tip],['만나서결제',r.direct_paid],['입금예정액'+(r.actual?'':' (추정 또는 미확인)'),r.net],['입금예정일',r.deposit_date]]){const l=node('div',null,'ks171line');l.append(node('span',label),node('b',value==null?'—':typeof value==='number'?money(value):value));info.append(l)}dlg.append(info,node('p',x.reasons.join(' · '),'hint'));
   window.ksReceiptStyle186?.(dlg);document.body.append(dlg);dlg.addEventListener('close',()=>dlg.remove());dlg.showModal();if(raw?.channel&&raw?.ordered_at)window.ksShowOrderItems?.(dlg,raw);
  }
-function couponDiscountGroups221(ds){
- const groups=new Map();let total=0,knownCustomer=0,customerSum=0,knownStore=0,storeSum=0,pairCount=0,pairCustomer=0,pairStore=0;
- for(const d of ds){if(d.ch!=='coupang')continue;const comp=new Set(d.comp.map(x=>x.order_id)),ids=new Set([...d.raw.keys(),...d.real.keys()]);
-  for(const id of ids){if(comp.has(id))continue;const raw=d.raw.get(id),actual=d.real.get(id),customer=raw?.discount_known===true&&raw.discount!=null&&Number.isFinite(Number(raw.discount))&&Number(raw.discount)>=0?Number(raw.discount):null,store=actual&&actual.coupon!=null&&actual.instant_discount!=null?Number(actual.coupon)+Number(actual.instant_discount):null;
-   const key=JSON.stringify([customer,store]);if(!groups.has(key))groups.set(key,{customer,store,n:0});groups.get(key).n++;total++;if(customer!=null){knownCustomer++;customerSum+=customer}if(store!=null){knownStore++;storeSum+=store}if(customer!=null&&store!=null){pairCount++;pairCustomer+=customer;pairStore+=store}
+function discountGroups222(ds,ch){
+ const groups=new Map();let total=0,knownCustomer=0,customerSum=0,knownStore=0,storeSum=0,pairCount=0,pairCustomer=0,pairStore=0,inferred=0;
+ const valid=v=>v!=null&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0;
+ for(const d of ds){if(d.ch!==ch)continue;const comp=new Set(d.comp.map(x=>x.order_id)),ids=new Set([...d.raw.keys(),...d.real.keys()]);
+  for(const id of ids){if(comp.has(id))continue;const raw=d.raw.get(id),actual=d.real.get(id);
+   const store=ch==='coupang'?(actual&&valid(actual.coupon)&&valid(actual.instant_discount)?Number(actual.coupon)+Number(actual.instant_discount):null):(actual&&valid(actual.discount)&&valid(actual.tip_discount)?discountTotal(actual):null);
+   let customer=raw?.discount_known===true&&valid(raw.discount)?Number(raw.discount):null;
+   if(ch==='coupang'&&customer==null&&raw&&actual&&raw.discount_known===false&&valid(raw.discount)&&valid(raw.gross)&&valid(raw.paid)&&Number(raw.tip)===0&&raw.delivery_base==null&&raw.delivery_discount==null&&actual.order_type==='배달'&&Number(raw.gross)===Number(actual.gross)&&Number(raw.gross)-Number(raw.paid)===Number(raw.discount)&&Number(raw.discount)===store){customer=Number(raw.discount);inferred++;}
+   if(ch==='baemin'&&customer!=null){customer+=valid(raw.delivery_discount)?Number(raw.delivery_discount):actual&&valid(actual.tip_discount)?tipDiscountGross(actual):0;}
+   if(!groups.has(customer))groups.set(customer,{customer,n:0,stores:new Map()});const g=groups.get(customer);g.n++;g.stores.set(store,(g.stores.get(store)||0)+1);
+   total++;if(customer!=null){knownCustomer++;customerSum+=customer}if(store!=null){knownStore++;storeSum+=store}if(customer!=null&&store!=null){pairCount++;pairCustomer+=customer;pairStore+=store}
   }
  }
- return {groups:[...groups.values()].sort((a,b)=>(a.customer??Infinity)-(b.customer??Infinity)||(a.store??Infinity)-(b.store??Infinity)),total,knownCustomer,customerSum,knownStore,storeSum,pairCount,pairCustomer,pairStore};
+ const sorted=[...groups.values()].sort((a,b)=>(a.customer??Infinity)-(b.customer??Infinity));
+ return {groups:sorted,total,knownCustomer,customerSum,knownStore,storeSum,pairCount,pairCustomer,pairStore,inferred};
 }
- function chart(host,a){if(mode==='coupang'){const section=sec(host,'총 할인금액별 주문 분포'),g=couponDiscountGroups221(a.ds),peak=Math.max(1,...g.groups.map(x=>x.n));if(!g.total)section.append(node('p','자료 없음','hint'));for(const x of g.groups){const label=(x.customer==null?'고객 할인금액 미확인':money(x.customer)+' 할인')+' ('+(x.store==null?'정산데이터 미수집':'가게부담 '+money(x.store))+')';bar(section,label,x.n,peak,x.n+'건 · '+(x.n/g.total*100).toFixed(1)+'%');}section.append(node('p','고객 할인 '+money(g.customerSum)+' ('+g.knownCustomer+'/'+g.total+'건 확인) · 실제 가게부담 '+money(g.storeSum)+' ('+g.knownStore+'/'+g.total+'건 확인)','hint'),node('p','고객 할인은 수집 영수증 기준, 가게부담은 정산자료의 쿠폰+즉시할인 기준. 같은 고객 할인이라도 부담액이 다르면 분리하며 미확인 금액은 합계에서 제외합니다.','hint'));if(g.pairCount)section.append(node('p','양쪽 확인 '+g.pairCount+'건 · 고객 할인과 가게부담 차액 '+money(g.pairCustomer-g.pairStore)+' (지원 주체 미확인)','hint'));return;} const s=sec(host,'총 할인금액별 주문 분포');const m=new Map();for(const r of a.rows){const d=discountTotal(r);m.set(d,(m.get(d)||0)+1);}const items=[...m].sort((a,b)=>a[0]-b[0]);const peak=Math.max(1,...items.map(x=>x[1]));if(!items.length)s.append(node('p','자료 없음','hint'));for(const [d,n] of items)bar(s,d?money(d)+' 할인':'매장부담 할인 없음',n,peak,n+'건 · '+(n/a.rows.length*100).toFixed(1)+'%');s.append(node('p','상품 할인 '+money(sum(a.rows,'discount'))+' + 배달비 할인(부가세 포함) '+money(a.rows.reduce((v,r)=>v+tipDiscountGross(r),0))+' = 총 '+money(a.discount)+(a.estimated?' · 예상 포함':''),'hint'),node('p','매장 부담 할인 기준 · 플랫폼 자체 지원 할인 제외. 배달비 할인은 정산 항목의 부가세를 포함해 집계하며 차감 비용에 중복 반영하지 않습니다.','hint'))}
+function chart(host,a){
+ const section=sec(host,'총 할인금액별 주문 분포'),g=discountGroups222(a.ds,mode),peak=Math.max(1,...g.groups.map(x=>x.n)),storeLabel=v=>v==null?'정산데이터 미수집':'가게부담 '+money(v);
+ if(!g.total)section.append(node('p','자료 없음','hint'));
+ for(const x of g.groups){const parts=[...x.stores].sort((a,b)=>(a[0]??Infinity)-(b[0]??Infinity));const label=x.customer==null?'고객 할인금액 미확인':x.customer===0?'확인된 할인 없음':money(x.customer)+' 할인';
+  bar(section,label+(parts.length===1?' ('+storeLabel(parts[0][0])+')':''),x.n,peak,x.n+'건 · '+(x.n/g.total*100).toFixed(1)+'%');
+  if(parts.length>1){const detail=node('div',null,'ks222discountDetail');detail.style.cssText='display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--ks-muted,#667085);padding:0 0 10px 8px;';for(const [v,n] of parts)detail.append(node('span',storeLabel(v)+' '+n+'건'));section.append(detail);}
+ }
+ section.append(node('p','고객 확인 할인 '+money(g.customerSum)+' ('+g.knownCustomer+'/'+g.total+'건'+(g.inferred?' · 금액 대조 '+g.inferred+'건 포함':'')+') · 실제 가게부담 '+money(g.storeSum)+' ('+g.knownStore+'/'+g.total+'건)','hint'));
+ if(mode==='baemin')section.append(node('p','고객 할인은 영수증의 상품 할인과 확인 가능한 배달비 할인 기준(영수증에 배달비 할인이 없으면 정산의 가게부담 배달비 할인만 포함). 가게부담은 실제 정산의 상품 할인+배달비 할인(부가세 포함). 플랫폼 지원 전체 금액은 확인되지 않을 수 있습니다.','hint'));
+ else section.append(node('p','고객 할인은 수집 영수증 기준, 가게부담은 정산 쿠폰+즉시할인 기준. 미확인 금액은 합계에서 제외합니다.','hint'));
+ if(g.pairCount)section.append(node('p','양쪽 확인 '+g.pairCount+'건 · 고객 확인 할인과 가게부담 차액 '+money(g.pairCustomer-g.pairStore)+' (지원 주체 미확인)','hint'));
+}
+
  function issueList(host,a){const s=sec(host,'체크가 필요한 주문');s.append(node('p','기준: 실질 회수율 45% 미만 · 매장부담 총 할인율 25% 이상 · 정산 패턴 또는 매출 불일치. 만나서결제는 회수액에 포함합니다. 예상 주문은 추정 기준이며 미수집만으로는 경고하지 않습니다.','hint'));
   const arr=a.issues.slice().sort((x,y)=>((x.r.net??0)+(x.r.direct_paid??0))/(x.r.gross||1)-((y.r.net??0)+(y.r.direct_paid??0))/(y.r.gross||1));if(!arr.length){s.append(node('p','체크할 주문이 없습니다.','hint'));return}const list=node('div');s.append(node('p',arr.length+'건 · 주문번호 클릭 시 영수증 상세', 'ks172topnote'),list);let count=0;const more=button('더 보기',()=>draw());function draw(){for(const x of arr.slice(count,count+50)){const r=x.r,l=node('div',null,'ks172issue'),b=button(r.order_id,()=>receipt(x));l.append(b,node('span',(r.order_date||isoDay(r.ordered_at))+' · '+(r.actual?'수집':'예상')),node('span','상품 '+money(r.gross||0)),node('span','회수 '+(r.net==null?'—':money(r.net+(r.direct_paid||0)))),node('small',x.reasons.join(' · ')));list.append(l)}count+=50;more.hidden=count>=arr.length}draw();s.append(more)}
  function details(host,a){const s=sec(host,'정산 차감 내역');for(const [label,k,sign] of [['상품매출','gross',1],['상품 할인','discount',-1],['중개이용료','commission',-1],['플랫폼 배달비','delivery_fee',-1],['배달팁 할인비용 (부가세 별도)','tip_discount',-1],['결제정산수수료','pg_fee',-1],['부가세','vat',-1],['가게배달팁','store_tip',1]]){const l=node('div',null,'ks171line');l.append(node('span',label),node('b',money(sign*sum(a.rows,k))));s.append(l)}
