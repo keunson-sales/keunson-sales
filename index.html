@@ -340,7 +340,7 @@ html.force-mobile-cal #homeCalendar .cal-day:not(.cal-week-total) .cal-date{font
 #rhPanel #rhDetail .rhSummary{padding:7px 10px;margin:3px 0;font-size:13px}
 @media(max-width:750px){#rhPanel #rhStats .rhMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#rhPanel #rhStats{grid-template-columns:1fr}#rhPanel .rhDay{min-height:76px;padding:2px!important}}
-</style><script src="fulfilment-v14109.js?v=14.210"></script><script src="sales-analytics-v14111.js?v=14.216"></script><script src="ad-insights-v14204.js?v=14.204"></script><script src="ad-analysis-v14206.js?v=14.216"></script><script src="order-review-merge-v1490.js?v=14.126"></script><script src="phone-delivery-core-v14101.js?v=14.101"></script><script src="recook-core-v14102.js?v=14.135"></script><script src="live-dashboard-v14179.js?v=14.179"></script><script>(()=>{
+</style><script src="fulfilment-v14109.js?v=14.210"></script><script src="sales-analytics-v14111.js?v=14.225"></script><script src="ad-insights-v14204.js?v=14.204"></script><script src="ad-analysis-v14206.js?v=14.225"></script><script src="order-review-merge-v1490.js?v=14.126"></script><script src="phone-delivery-core-v14101.js?v=14.101"></script><script src="recook-core-v14102.js?v=14.135"></script><script src="live-dashboard-v14179.js?v=14.179"></script><script>(()=>{
 const cutoff='2026-12-01', supported=new Set(['baemin','coupang','yogiyo','naver','delivery_special']), aggregateChannels=new Set([...supported,'ddangyo','delivery_special']);
 const dayOf=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 const today=()=>dayOf(Date.now());
@@ -410,7 +410,7 @@ async function mergeWalkinBase14101(db,owner,manual,from,to){
  try{const result=await entry.flight;try{window.ksPublishReviewCount113?.(owner,result.count)}catch(e){console.warn('검토 표시 실패')}return fallbackWalkin14130(db,owner,mergeWalkin86(owner,manual,result.rows,lo,hi,Date.now()),lo,hi)}catch(e){try{window.ksPublishReviewCount113?.(owner,null)}catch(_){}console.warn('워킹 집계 검증 미확인; 수집 주문 잠정 조회');return fallbackWalkin14130(db,owner,manual,lo,hi)}
 }
 window.ksMergeWalkin85=async function(db,owner,manual,from,to){const [base,phone]=await Promise.all([mergeWalkinBase14101(db,owner,manual,from,to),window.ksPhoneDelivery14101.read(db,owner,from,to)]);const clean=base.map(r=>r.channel==='walkin'&&r._deliveryFee14109!=null?{...r,sales:Number(r.sales||0)-Number(r._deliveryFee14109),_deliveryFee14109:0}:r);return window.ksPhoneDelivery14101.merge(owner,clean,phone,from,to).map(r=>r.channel==='walkin'&&r.sale_date>=cutoff&&r.sale_date>=from&&r.sale_date<=to?{...r,sales:Number(r.sales||0)+Number(r._phoneFee14101||0),_deliveryFee14109:Number(r._phoneFee14101||0)}:r)};
-window.ksInvalidateSales=(invalidateRead=true)=>{cache.clear();walkinCache85.clear();walkinCollectedCache14130.clear();window.ksPhoneDelivery14101.clear();window.ksRecook14102.clear();if(invalidateRead)window.ksClearReadCache?.('daily_sales')};
+window.ksInvalidateSales=(invalidateRead=true)=>{cache.clear();analysisDetailCache225.clear();walkinCache85.clear();walkinCollectedCache14130.clear();window.ksPhoneDelivery14101.clear();window.ksRecook14102.clear();if(invalidateRead)window.ksClearReadCache?.('daily_sales')};
 window.ksCombineSales=function(owner,manual,raw,edits,from,to){
  const out=new Map(manual.filter(x=>!linked(x)).map(x=>[x.sale_date+'|'+x.channel,x]));
  const latest=new Map(edits.map(x=>[key(x),x])),groups=new Map();
@@ -448,22 +448,47 @@ async function mergeSalesBase14102(db,owner,manual,from,to){
 }
 window.ksSettlementRaw175=async function(owner,from,to){const entry=[...cache.values()].find(v=>v.owner===owner&&v.from<=from&&v.to>=to&&v.expires>Date.now());if(!entry)return null;const [raw,edits]=await entry.flight;const match=r=>['baemin','coupang'].includes(r.channel)&&dayOf(r.ordered_at)>=from&&dayOf(r.ordered_at)<=to;return [raw.filter(match),edits.filter(match)];};
 // V14.151: reuse the exact cached raw orders and adjustment snapshot used by daily sales.
-window.ksReadBidOrders151=async function(owner,from,to){
- if(!owner||from>to||to<cutoff)return {available:false,orders:[]};
- const lo=from<cutoff?cutoff:from,hi=to>today()?today():to;
- const entry=[...cache.values()].find(v=>v.owner===owner&&v.from<=lo&&v.to>=hi&&v.expires>Date.now());
- if(!entry)return {available:false,orders:[]};
- const [raw,edits]=await entry.flight,latest=new Map(edits.map(x=>[key(x),x])),orders=[];
- for(const r of new Map(raw.map(x=>[key(x),x])).values()){
-  if(r.channel!=='baemin')continue;
-  const date=dayOf(r.ordered_at);if(date<lo||date>hi)continue;
-  const x=latest.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;
-  const gross=x&&x.action!=='restore'?x.gross:r.gross,t=Date.parse(r.ordered_at);
-  if(gross==null||gross===''||!Number.isSafeInteger(Number(gross))||Number(gross)<0||!Number.isFinite(t))return {available:false,orders:[]};
-  orders.push({t,gross:Number(gross)});
+// V14.225: use existing order cache first; fetch only uncovered date spans for the requested channel.
+const analysisDetailCache225=new Map();
+window.ksReadAnalysisOrders225=async function(owner,from,to,ch,allowFetch=false){
+ const empty={available:false,orders:[],coveredDates:[]};
+ if(!owner||!['baemin','coupang'].includes(ch)||!from||!to||from>to||to<cutoff)return empty;
+ const lo=from<cutoff?cutoff:from,hi=to>today()?today():to;if(lo>hi)return empty;
+ const now=Date.now(),groups=new Map(),missing=[];
+ for(const [k,v] of analysisDetailCache225)if(v.expires<=now)analysisDetailCache225.delete(k);
+ const append=(entry,d)=>{if(!groups.has(entry))groups.set(entry,[]);groups.get(entry).push(d)};
+ for(let d=lo;d<=hi;d=next(d)){
+  const entry=[...cache.values()].find(v=>v.owner===owner&&v.from<=d&&v.to>=d&&v.expires>now)||analysisDetailCache225.get(JSON.stringify([owner,ch,d]));
+  if(entry)append(entry,d);else missing.push(d);
  }
- return {available:true,orders};
+ if(allowFetch&&missing.length&&window.__ksRealtimeClient){
+  const db=window.__ksRealtimeClient,spans=[];
+  for(const d of missing){const last=spans.at(-1);if(last&&next(last.at(-1))===d&&last.length<31)last.push(d);else spans.push([d])}
+  for(const dates of spans){
+   const start=dates[0]+'T00:00:00+09:00',end=next(dates.at(-1))+'T00:00:00+09:00';
+   async function read(table,cols,sort){const rows=[];for(let off=0;off<50000;off+=500){let q=db.from(table).select(cols).eq('owner_id',owner).eq('channel',ch).gte('ordered_at',start).lt('ordered_at',end);for(const k of sort)q=q.order(k);const {data,error}=await q.range(off,off+499);if(error||!Array.isArray(data))throw Error('주문 상세 조회 실패');rows.push(...data);if(data.length<500)return rows}throw Error('주문 상세 조회 범위 초과')}
+   const entry={expires:now+270000,flight:Promise.all([read('printer_orders_v14','channel,order_id,ordered_at,gross,discount,discount_known',['ordered_at','order_id']),read('printer_adjustments_v16','channel,order_id,ordered_at,action,gross,discount',['id'])])};
+   for(const d of dates){analysisDetailCache225.set(JSON.stringify([owner,ch,d]),entry);append(entry,d)}
+   entry.flight.catch(()=>{for(const [k,v] of analysisDetailCache225)if(v===entry)analysisDetailCache225.delete(k)});
+  }
+  while(analysisDetailCache225.size>186)analysisDetailCache225.delete(analysisDetailCache225.keys().next().value);
+ }
+ const orders=[],coveredDates=[];
+ for(const [entry,dates] of groups){
+  let pair;try{pair=await entry.flight}catch{continue}
+  const [raw,edits]=pair,latest=new Map(edits.map(x=>[key(x),x])),wanted=new Set(dates),byDay=new Map(),invalid=new Set();
+  for(const r of new Map(raw.map(x=>[key(x),x])).values()){
+   if(r.channel!==ch)continue;const date=dayOf(r.ordered_at);if(!wanted.has(date))continue;
+   const x=latest.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;
+   const adjusted=x&&x.action!=='restore',gross=adjusted?x.gross:r.gross,t=Date.parse(r.ordered_at),discount=adjusted?x.discount:r.discount,known=adjusted?x.discount!=null:r.discount_known===true;
+   if(gross==null||gross===''||!Number.isSafeInteger(Number(gross))||Number(gross)<0||!Number.isFinite(t)){invalid.add(date);continue}
+   if(!byDay.has(date))byDay.set(date,[]);byDay.get(date).push({t,gross:Number(gross),discount:known&&discount!=null&&discount!==''&&Number.isSafeInteger(Number(discount))&&Number(discount)>=0&&Number(discount)<=Number(gross)?Number(discount):null});
+  }
+  for(const date of dates)if(!invalid.has(date)){coveredDates.push(date);orders.push(...(byDay.get(date)||[]))}
+ }
+ return {available:coveredDates.length>0,orders,coveredDates:coveredDates.sort()};
 };
+window.ksReadBidOrders151=async function(owner,from,to){return window.ksReadAnalysisOrders225(owner,from,to,'baemin',false)};
 window.ksMergeSales45=async function(db,owner,manual,from,to){const [base,recooks]=await Promise.all([mergeSalesBase14102(db,owner,manual,from,to),window.ksRecook14102.read(db,owner,from,to)]);const merged=window.ksRecook14102.merge(owner,base,recooks,from,to),prior=new Map(base.map(r=>[r.sale_date+'|'+r.channel,r])),by=new Map();for(const r of new Map(recooks.map(r=>[r.id,r])).values()){if(!window.ksRecook14102.active(r))continue;const stamp=Date.parse(r.ordered_at),date=dayOf(r.ordered_at);if(!Number.isFinite(stamp)||date<from||date>to||date<cutoff)continue;const k=date+'|'+r.channel,a=by.get(k)||Array.from({length:24},()=>[0,0]),h=new Date(stamp+32400000).getUTCHours();a[h][0]+=Number(r.gross);a[h][1]++;by.set(k,a)}return merged.map(r=>{const k=r.sale_date+'|'+r.channel,add=by.get(k),old=prior.get(k);if(!add||r.channel==='walkin'||!old?._hourly199&&(Number(old?.sales||0)!==0||Number(old?.orders||0)!==0))return r;const hours=(old?._hourly199||Array.from({length:24},()=>[0,0])).map((v,i)=>[v[0]+add[i][0],v[1]+add[i][1]]);return {...r,_hourly199:hours}})};
 window.ksReadDaySales=async function(db,owner,date){
  const {data,error}=await db.from('daily_sales').select('*').eq('user_id',owner).eq('sale_date',date).order('channel');
@@ -776,13 +801,16 @@ function strategyBidLoader155(){
  const owner=user?.id,seq=salesLoadSeq;
  return async function(from,to){
   if(!owner||owner!==user?.id||seq!==salesLoadSeq)throw Error('조회 조건 변경');
-  const lo=from<'2026-12-01'?'2026-12-01':from,orders=[],coveredDates=[];
-  for(let d=lo;d<=to;d=dateAdd(d,1)){
-   if(owner!==user?.id||seq!==salesLoadSeq)throw Error('조회 조건 변경');
-   const result=await window.ksReadBidOrders151(owner,d,d);
-   if(result.available){orders.push(...result.orders);coveredDates.push(d)}
-  }
-  return {available:coveredDates.length>0,orders,coveredDates};
+  const result=await window.ksReadAnalysisOrders225(owner,from,to,'baemin',true);
+  if(owner!==user?.id||seq!==salesLoadSeq)throw Error('조회 조건 변경');return result;
+ };
+}
+function discountOrderLoader225(){
+ const owner=user?.id,seq=salesLoadSeq,jobs=new Map();
+ return async function(from,to,ch){
+  if(!owner||owner!==user?.id||seq!==salesLoadSeq)throw Error('조회 조건 변경');
+  const k=[from,to,ch].join('|');if(!jobs.has(k)){const job=window.ksReadAnalysisOrders225(owner,from,to,ch,true);jobs.set(k,job);job.catch(()=>jobs.delete(k))}
+  const result=await jobs.get(k);if(owner!==user?.id||seq!==salesLoadSeq)throw Error('조회 조건 변경');return result;
  };
 }
 let hourlyWalkinCache199=new Map();
@@ -801,7 +829,7 @@ function hourlyWalkinLoader199(){
   })();hourlyWalkinCache199.set(key,job);while(hourlyWalkinCache199.size>4)hourlyWalkinCache199.delete(hourlyWalkinCache199.keys().next().value);job.catch(()=>{if(hourlyWalkinCache199.get(key)===job)hourlyWalkinCache199.delete(key)});return job;
  };
 }
-function publishAnalytics14111(){const payload={rows:records,previous:previousMonthFullRecords,range:periodRange(),today:today(),from:$('from').value,to:$('to').value<today()?$('to').value:dateAdd(today(),-1),settings:settingHistory,channel:salesAnalysisChannel(),adCompare:adCompare150,bidOrders:adBidOrders151,loadGraph:graphLoader151(),loadInvestment:investmentLoader153(),strategyOwner:user?.id||null,loadBidOrders:strategyBidLoader155(),loadHourlyWalkin:hourlyWalkinLoader199()};window.ksAnalytics14111?.update(payload);window.ksAdAnalysis14149?.update(payload);}
+function publishAnalytics14111(){const payload={rows:records,previous:previousMonthFullRecords,range:periodRange(),today:today(),from:$('from').value,to:$('to').value<today()?$('to').value:dateAdd(today(),-1),settings:settingHistory,channel:salesAnalysisChannel(),adCompare:adCompare150,bidOrders:adBidOrders151,loadGraph:graphLoader151(),loadInvestment:investmentLoader153(),strategyOwner:user?.id||null,loadBidOrders:strategyBidLoader155(),loadDiscountOrders:discountOrderLoader225(),selectedTo:$('to').value,loadHourlyWalkin:hourlyWalkinLoader199()};window.ksAnalytics14111?.update(payload);window.ksAdAnalysis14149?.update(payload);}
 function render(){renderPeriod();renderSettings();renderMonthly();renderChannelMonthly();publishAnalytics14111();const sum=k=>total(records,k);$('sumSales').dataset.productSales=String(records.reduce((n,r)=>n+window.ksFulfilment14109.dailyProduct(r),0));$('sumSales').textContent=won(sum('sales'));$('sumOrders').textContent=count(sum('orders'))+'건';$('sumAds').textContent=won(total(records.filter(r=>!isPending(r)),'ad_spend'));$('sumRoas').textContent=metricRatio(total(records.filter(r=>!isPending(r)),'ad_sales'),total(records.filter(r=>!isPending(r)),'ad_spend'));$('channelRows').innerHTML=analysisEntries().map(([key,name])=>{let rr=records.filter(r=>r.channel===key),s=k=>total(rr,k),sales=s('sales'),orders=s('orders'),ads=s('ad_spend');return `<tr><td>${name}</td><td>${won(sales)}</td><td>${count(orders)}</td><td>${orders?won(sales/orders):'—'}</td><td>${won(s('ad_sales'))}</td><td>${won(ads)}</td><td>${metricRatio(s('ad_sales'),ads)}</td><td>${metricRatio(ads,rr.reduce((n,r)=>n+window.ksFulfilment14109.dailyProduct(r),0))}</td></tr>`}).join('');
 $('adChannelRows').innerHTML=analysisEntries().map(([key,name])=>{const rr=records.filter(r=>r.channel===key),active=rr.filter(r=>!isPending(r)),clickRows=active.filter(hasClickData),impRows=active.filter(hasImpressionData),orderRows=adMetric(active,'ad_orders');return `<tr><td>${esc(name)}</td><td>${impRows.length?count(total(impRows,'ad_impressions'))+'회':'—'}</td><td>${clickRows.length?count(total(clickRows,'ad_clicks'))+'회':'—'}</td><td>${orderRows.length?count(total(orderRows,'ad_orders'))+'건':'—'}</td><td>${ctrForRows(active)}</td><td>${conversionForRows(active)}</td><td>${cpcForRows(active)}</td><td>${metricRatio(total(active,'ad_spend'),total(active,'ad_sales'))}</td><td>${rr.length?`${count(clickRows.length)} / ${count(rr.length)}일`:'—'}</td></tr>`}).join('');
 $('dailyRows').innerHTML=records.map((r,i)=>`<tr><td>${esc(r.sale_date)}</td><td>${channels[r.channel]||esc(r.channel)}</td><td>${won(r.sales)}${r._salesSource==='realtime'?' <small>(잠정)</small>':''}</td><td>${count(r.orders)}</td><td>${won(r.ad_spend)}</td><td>${hasImpressionData(r)?count(r.ad_impressions):'—'}</td><td>${hasClickData(r)?count(r.ad_clicks):'—'}</td><td>${hasMetric(r,'ad_orders')?count(r.ad_orders):'—'}</td><td>${hasClickData(r)?won(Number(r.ad_spend)/Number(r.ad_clicks)):'—'}</td><td>${isPending(r)?'미입력':metricRatio(Number(r.ad_sales),Number(r.ad_spend))}</td><td>${isPending(r)?(String(r.notes||'').includes('[광고빈항목:')&&savedBlank1499(r).length<adFields1499.length?'부분 입력':'미입력'):(Number(r.ad_spend)===0&&Number(r.ad_sales)===0&&Number(r.ad_clicks)===0?(String(r.notes||'').includes('[광고입력확인]')?'0원 / 입력':'0 / 확인 필요'):'입력')}</td><td><button class="secondary" data-i="${i}">수정</button></td></tr>`).join('')||'<tr><td colspan="12">조회 기간에 저장된 자료가 없습니다.</td></tr>';document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const r=records[Number(b.dataset.i)];$('sale_date').value=r.sale_date;$('channel').value=r.channel;applyEntryMode();numeric.forEach(k=>$(k).value=r[k]??'');$('notes').value=cleanNotes(r.notes);setAdFields1499(r);window.scrollTo({top:$('entryForm').getBoundingClientRect().top+window.scrollY-90,behavior:'smooth'});msg('entryMessage',`${r.sale_date} ${channels[r.channel]} 자료를 불러왔습니다.${r._salesSource==='realtime'?' · 실시간 매출은 자동 갱신되며 광고 실적만 저장합니다.':''}`)});drawChart()}
@@ -2670,7 +2698,7 @@ e('cpJsonFile').onchange=async()=>{const file=e('cpJsonFile').files[0];e('cpJson
 
 e('cpLatest').onclick=()=>cpAction('KS_CP_LATEST');e('cpRegister').onclick=()=>cpAction('KS_CP_QUEUE');e('cpSync').onclick=()=>cpAction('KS_CP_READ');
 db.auth.onAuthStateChange((event,session)=>{if(!session){seq++;rows=[];paged=false;summary=null;matching=0;viewKey='';window.ksReviewPage57.expire(true);dirty.clear();cpEdits.clear();render();e('cpActions').hidden=true;}else if(!e('cpPanel').hidden&&!busy&&!dirty.size&&event==='SIGNED_IN')setTimeout(()=>{if(!busy&&!dirty.size)load()},0)});
-</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.224";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
+</script><style>#cpPanel #cpStats{margin:16px 0}#cpPanel #cpStats button{text-align:left;color:#1e293b}#cpPanel #cpStats .cpCheck{background:#fff7ed;color:#b91c1c}#cpPanel #cpStatus{color:#64748b;font-size:13px;overflow-wrap:anywhere}#cpPanel .cpRow,#cpPanel .cpReply{display:grid;grid-template-columns:20% minmax(0,1fr);gap:12px;padding:16px 12px}#cpPanel .cpHead{border-top:1px solid #888;border-bottom:1px solid #888;font-weight:700}#cpPanel .cpEntry{border-bottom:1px solid #ddd;font-size:14px}#cpPanel .cpStars{color:#efb900;font-size:19px;letter-spacing:-2px}#cpPanel .cpEmpty,#cpPanel .cpDate{color:#999}#cpPanel .cpReview{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;font-weight:500}#cpPanel .cpMeta{display:grid;grid-template-columns:72px minmax(0,1fr);color:#555;font-size:13px;line-height:1.65}#cpPanel .cpMeta span:first-child{color:#999}#cpPanel .cpPhotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#cpPanel .cpPhotos img{width:76px;height:76px;object-fit:cover}#cpPanel .cpReply{background:#f7f7f7}#cpPanel .cpState{color:#008dbb;margin-top:12px;font-weight:600}@media(max-width:600px){#cpPanel .cpRow,#cpPanel .cpReply{grid-template-columns:1fr}#cpPanel .cpReply>div:first-child{display:none}}</style><script>const APP_VERSION="14.225";document.getElementById("appVersion").textContent="v"+APP_VERSION;</script><style id="responsive-v135">
 .ask-answer-actions{display:flex;justify-content:flex-end;margin-top:6px}.ask-answer-actions [hidden],#storeAskAnswer[hidden]{display:none!important}
 @media(max-width:760px){
  main{width:100%;padding:0 8px!important;margin:12px auto!important}header{padding:14px 12px!important}#app,.main-view,.panel,.purchase-section,form,fieldset{min-width:0;max-width:100%}
