@@ -80,9 +80,11 @@ panel.prepend(style);
    d.state=d.d===day()?'estimate':d.ch==='coupang'?(d.couponComplete?'complete':d.real.size?'partial':'missing'):d.missing&&d.real.size===0?'missing':d.missing||d.matched!==d.real.size?'partial':d.expected===0&&d.comp.length?'compensation':'complete';
   }return days;
  }
- function coupon(r){const g=Number(r.gross),d=Number(r.discount);if(r.gross==null||r.discount==null||r.discount_known!==true||!Number.isSafeInteger(g)||!Number.isSafeInteger(d)||g<d||d<0||/포장|픽업/.test(r.kind||''))return null;
-  const commission=Math.round(g*.078),pg_fee=Math.round((g-d)*.03),delivery_fee=3400,vat=Math.round((commission+pg_fee+delivery_fee)*.1);
-  return {order_id:r.order_id,fulfilment:'platform',gross:g,discount:d,commission,delivery_fee,tip_discount:0,pg_fee,vat,store_tip:0,direct_paid:0,net:g-d-commission-delivery_fee-pg_fee-vat};
+ function coupon(r){const g=Number(r.gross),d=Number(r.discount);if(r.gross==null||r.discount==null||r.discount_known!==true||!Number.isSafeInteger(g)||!Number.isSafeInteger(d)||g<d||d<0)return null;
+  // V14.224: pickup standard fee since 2026-04-01 (6.8% + VAT), no platform delivery charge.
+  // Customer discount is a provisional proxy for store discount until actual settlement arrives.
+  const pickup=/포장|픽업/.test(r.kind||''),commission=Math.round(g*(pickup?.068:.078)),pg_fee=Math.round((g-d)*.03),delivery_fee=pickup?0:3400,vat=Math.round((commission+pg_fee+delivery_fee)*.1);
+  return {order_id:r.order_id,fulfilment:pickup?'pickup':'platform',gross:g,discount:d,commission,delivery_fee,tip_discount:0,pg_fee,vat,store_tip:0,direct_paid:0,net:g-d-commission-delivery_fee-pg_fee-vat};
  }
  const selectDays=(days,chs,lo,hi)=>[...days.values()].filter(d=>chs.includes(d.ch)&&d.d>=lo&&d.d<=hi);
  function tipDiscountGross(r){const v=Number(r.tip_discount||0);return v+Math.round(v*.1)}
@@ -161,7 +163,7 @@ function chart(host,a){
   }
   const c=sec(result,'정산자료 수집 달력');c.append(calendarRender(days,mode),node('p','초록 검토완료(자동 기준) · 청록 수집완료(검토/보전 남음) · 노랑 부분수집 · 주황 미수집 · 파랑 예상 · 회색 조회오류 · 보라 별도 보전','ks172legend'));
   if(mode==='baemin'){const misses=a.ds.filter(d=>d.d<day()&&d.missing);if(misses.length)c.append(node('p','미등록 '+misses.length+'일 · '+misses.reduce((n,d)=>n+d.missing,0)+'건. 미수집 자체는 체크 주문에 포함하지 않습니다.','hint'))}
-  else c.append(node('p','등록된 실제 정산 우선 · 미수집 주문은 기존 패턴 추정. 정산예정은 입금완료와 다릅니다. 광고비 VAT는 주문별 10% 반올림으로 분리한 참고값입니다.','hint'));
+  else c.append(node('p','등록된 실제 정산 우선 · 미수집 주문은 예상. 픽업은 기본 중개료 6.8%, 결제료 3%, 배달비 없음(VAT 별도). 고객 할인은 가게부담으로 임시 추정하며 실제 할인·환급·계약 조건에 따라 달라질 수 있습니다. 정산예정은 입금완료와 다릅니다. 광고비 VAT는 주문별 10% 반올림으로 분리한 참고값입니다.','hint'));
   if(a.comp.length){const cp=sec(result,'별도 보전 주문 · '+a.comp.length+'건');for(const r of a.comp){const l=node('div',null,'ks172issue');l.append(button(r.order_id,()=>receipt({r:r.raw,raw:r.raw,reasons:['별도 보전 · '+(r.status==='settled'?'정산완료':r.status==='pending'?'검토중':'정산예정'),r.reason||'',r.actual_amount==null?'실제 보전금액 미확정':'보전금액 '+money(r.actual_amount)]})),node('span',isoDay(r.ordered_at)),node('span',r.status==='settled'?'정산완료':r.status==='pending'?'검토중':'정산예정'),node('span','상품 '+money(r.gross)),node('small',r.actual_amount==null?'실제 보전금액 미확정':('실제 보전금액 '+money(r.actual_amount))));cp.append(l)}cp.append(node('p','일반 정산 수집 대상 및 일반 정산율 계산에서 제외합니다. 매출 원본과 기존 보전 관리는 변경하지 않습니다.','hint'));}
   issueList(result,a);chart(result,a);
   if(['baemin','coupang'].includes(mode)&&window.ksSettlementReference180?.mountMonthly){const selectedMode=mode;
