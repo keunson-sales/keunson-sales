@@ -1506,7 +1506,7 @@ async function runCoach(){
   const special=holidayType(target),specialDays=valid.filter(d=>holidayType(d.date)===special&&special);const sample=special&&specialDays.length>=3?specialDays.slice(-16):(recentSame.length>=4?recentSame:same.slice(-16));let base=coachMedian(sample.map(x=>x.sales));const last28=valid.filter(x=>dayDiff(x.date)<=28),prev28=valid.filter(x=>dayDiff(x.date)>28&&dayDiff(x.date)<=56);
   const recentAvg=coachAvg(last28.map(x=>x.sales)),prevAvg=coachAvg(prev28.map(x=>x.sales));const trend=last28.length>=7&&prev28.length>=7?coachPct(recentAvg,prevAvg):null;
   const state=coachOperating(target),names=Object.keys(state).filter(k=>['baemin','coupang','yogiyo','ddangyo','delivery_special'].includes(k));
-  const lines=[];const add=(title,body,level='neutral',rows=null)=>lines.push({title,body,level,rows});const integrated204=await window.ksAdInsights204?.context(uid,target,{raw});if(req!==coachReq)return;for(const x of (integrated204?.ad?.issues||[]).slice(0,3))add(x.title,x.date+' · '+x.body+' · '+x.advice,'neutral');for(const x of (integrated204?.ad?.currentSettings||[]).slice(0,2))add(x.title,x.body,'neutral');
+  const lines=[];const add=(title,body,level='neutral',rows=null)=>lines.push({title,body,level,rows});const integrated204=await window.ksAdInsights204?.context(uid,target,{raw});if(req!==coachReq)return;for(const x of (integrated204?.ad?.issues||[]).slice(0,3))add(x.title,x.date+' · '+x.body+' · '+x.advice,'neutral');for(const x of (integrated204?.ad?.currentSettings||[]).slice(0,2))add(x.title,x.body,'neutral');for(const x of (integrated204?.businessIssues||[]).slice(0,5))add(x.title,x.date+' · '+x.body+' · 실제 매출 효과는 별도 확인','neutral');
   if(trend!==null)add('최근 매출 '+(trend>=3?'상승':trend<=-3?'하락':'유지'),`최근 28일 일평균 ${coachMoney(recentAvg)} · 이전 28일 대비 ${coachChangeText(trend)}.`,trend>=3?'positive':trend<=-3?'negative':'neutral');
   const weekdays=['일','월','화','수','목','금','토'];
   add('요일별 매출 · 최근 56일 (공휴일 제외)',Array.from({length:7},(_,j)=>{const i=(wd+j)%7,a=valid.filter(d=>dayDiff(d.date)<=56&&!holidayType(d.date)&&new Date(d.date+'T12:00:00').getDay()===i);return weekdays[i]+'요일 '+(a.length?coachMoney(coachAvg(a.map(d=>d.sales)))+' ('+a.length+'일)':'자료 없음')}).join(' / '));
@@ -2302,6 +2302,7 @@ async function runAI30(){
   if(JSON.stringify(context).length>42000){for(const row of history){delete row.purchase;delete row.labor}seasonalHistory.occasions=seasonalHistory.occasions.slice(-12);seasonalHistory.previousSameMonthDays=seasonalHistory.previousSameMonthDays.slice(-14)}
   if(JSON.stringify(context).length>42000){for(const r of inputs){delete r.calendar.seasonalPossibilities;}for(const p of promotions.catalog)delete p.memo;}
   if(JSON.stringify(context).length>42000){for(const r of history){delete r.purchase;delete r.labor;}seasonalHistory.occasions=[];seasonalHistory.previousSameMonthDays=seasonalHistory.previousSameMonthDays.slice(-7);}
+  if(JSON.stringify(context).length>42000&&integrated204){const x=context.sources['월간 독립 매출 예측'];delete x.businessInformation.integratedOperations;}
   if(JSON.stringify(context).length>42000)throw Error('예측 입력 용량 제한 초과');
 
 
