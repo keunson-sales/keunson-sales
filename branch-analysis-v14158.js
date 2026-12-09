@@ -196,42 +196,75 @@
     svg.addEventListener('blur',()=>{pinned=false;hideTip()});svg.setAttribute('tabindex','0');svg.setAttribute('aria-label',labels[k]+' 지점별 추이 · 좌우 방향키로 기록 확인');
     const legend=el('div','branch-legend');names.forEach((n,i)=>{const a=el('span',''),dot=el('i','dot');dot.style.background=colors[i];a.append(dot,document.createTextNode(n));legend.append(a)});s.append(legend);return s;
   }
-  // V14.207: only compare consecutive calendar dates with observed totals for both branches.
-  function reviewGapData207(records,days){
-    const step=86400000, daily=names.map(()=>new Map());
+  // V14.208: interpolate only between recorded totals, without persisting any estimates.
+  let reviewGapMode208='cumulative';
+  function reviewGapData208(records,days,mode='cumulative'){
+    const step=86400000, daily=names.map(()=>new Map()),empty={dates:[],series:[[],[],[]],start:null,end:null,estimatedDays:0,actualDays:0};
     for(const r of records){
       const i=names.indexOf(r.branch),d=r.observed_date;
       if(i<0||r.baemin_reviews==null||r.baemin_reviews===''||!Number.isFinite(Number(r.baemin_reviews)))continue;
       const t=Date.parse(d+'T00:00:00Z');if(!Number.isFinite(t))continue;
       daily[i].set(t,Number(r.baemin_reviews));
     }
-    const ts=daily.flatMap(m=>[...m.keys()]);
-    if(!ts.length)return {dates:[],series:[[],[],[]],start:null,end:null};
-    const earliest=ts.reduce((a,b)=>Math.min(a,b)),end=ts.reduce((a,b)=>Math.max(a,b));
+    const times=daily.map(m=>[...m.keys()].sort((a,b)=>a-b));
+    if(times.some(a=>!a.length))return empty;
+    const earliest=Math.max(...times.map(a=>a[0])),end=Math.min(...times.map(a=>a.at(-1)));
     const start=days===99999?earliest:Math.max(earliest,end-days*step);
-    const dates=[],series=[[],[],[]];
-    for(const t of [...daily[0].keys()].sort((a,b)=>a-b)){
-      if(t<start||t>end||!daily[0].has(t-step))continue;
-      const own=daily[0].get(t)-daily[0].get(t-step),values=[];
+    if(start>=end)return empty;
+    // Preserve exact observations; distribute each bracketed net change evenly.
+    const filled=daily.map((m,i)=>{
+      const out=new Map(),a=times[i];
+      for(let j=0;j<a.length;j++){
+        const t=a[j],v=m.get(t);
+        if(t>=start-step&&t<=end)out.set(t,{v,estimated:false});
+        if(j+1>=a.length)continue;
+        const next=a[j+1],span=(next-t)/step,delta=m.get(next)-v;
+        for(let d=Math.max(t+step,start-step);d<next&&d<=end;d+=step){
+          out.set(d,{v:v+delta*(d-t)/(next-t),estimated:true});
+        }
+      }
+      return out;
+    });
+    const cumulative=mode==='cumulative', dates=[],series=[[],[],[]],base=filled.map(m=>m.get(start));
+    if(base.some(v=>!v))return empty;
+    let estimatedDays=0,actualDays=0;
+    for(let t=cumulative?start:start+step;t<=end;t+=step){
+      const ownNow=filled[0].get(t),ownPrev=cumulative?base[0]:filled[0].get(t-step);
+      if(!ownNow||!ownPrev)continue;
+      const own=ownNow.v-ownPrev.v,values=[];
       for(let i=1;i<names.length;i++){
-        if(!daily[i].has(t)||!daily[i].has(t-step))continue;
-        const other=daily[i].get(t)-daily[i].get(t-step),p={t,i,own,other,v:own-other};
+        const now=filled[i].get(t),prev=cumulative?base[i]:filled[i].get(t-step);
+        if(!now||!prev)continue;
+        const other=now.v-prev.v,estimated=ownNow.estimated||ownPrev.estimated||now.estimated||prev.estimated;
+        const p={t,i,own,other,v:own-other,estimated,ownEstimated:ownNow.estimated||ownPrev.estimated,otherEstimated:now.estimated||prev.estimated};
         series[i-1].push(p);values.push(p);
       }
-      if(values.length)dates.push({t,own,values});
+      if(values.length){
+        const estimated=values.some(p=>p.estimated);
+        dates.push({t,own,values,estimated,ownEstimated:ownNow.estimated||ownPrev.estimated});
+        if(t!==start){if(estimated)estimatedDays++;else actualDays++}
+      }
     }
-    return {dates,series,start,end};
+    return {dates,series,start,end,estimatedDays,actualDays,baseEstimated:base.some(v=>v.estimated)};
   }
-  function reviewGap207(){
-    const s=section('권선점 대비 일별 리뷰 격차','권선점 일별 순증감 − 비교 지점 일별 순증감 · 0 위는 권선점 우세');
-    const {dates,series,start,end}=reviewGapData207(rows,period),step=86400000,iso=t=>new Date(t).toISOString().slice(0,10),signed=v=>(v>0?'+':'')+fmt(v);
+  function reviewGap208(){
+    const cumulative=reviewGapMode208==='cumulative',metric=cumulative?'누적':'일별';
+    const s=section('권선점 대비 '+metric+' 리뷰 격차',cumulative?'조회 시작일 0 기준 · 권선점 누적 순증감 − 비교 지점 누적 순증감':'권선점 일별 순증감 − 비교 지점 일별 순증감 · 0 위는 권선점 우세');
+    const controls=el('div','branch-switch');
+    for(const [k,label] of [['cumulative','누적 격차'],['daily','일별 격차']]){
+      const b=button(label,()=>{if(reviewGapMode208!==k){reviewGapMode208=k;s.replaceWith(reviewGap208())}});b.setAttribute('aria-pressed',String(reviewGapMode208===k));controls.append(b)
+    }
+    s.append(controls);
+    const {dates,series,start,end,estimatedDays,actualDays,baseEstimated}=reviewGapData208(rows,period,reviewGapMode208),step=86400000,iso=t=>new Date(t).toISOString().slice(0,10);
+    const signed=v=>{const n=Math.round(v*10)/10;return (n>0?'+':'')+fmt(n===0?0:n)};
     const legend=el('div','branch-legend');
     for(const i of [1,3,2]){const a=el('span',''),dot=el('i','dot');dot.style.background=colors[i];a.append(dot,document.createTextNode(names[i]));legend.append(a)}
-    s.append(legend);
-    if(!dates.length){s.append(el('p','hint','연속된 날짜의 공통 리뷰 기록이 없어 일별 격차를 계산할 수 없습니다.'));return s}
+    const estLegend=el('span','','');estLegend.append(el('span','','┄┄'),document.createTextNode('평균 추정'));legend.append(estLegend);s.append(legend);
+    if(!dates.length){s.append(el('p','hint','4개 지점의 비교 가능한 기록 기간이 부족합니다.'));return s}
+    s.append(el('p','hint',iso(start)+' ~ '+iso(end)+' · '+Math.round((end-start)/step)+'일'+(baseEstimated?' · 시작 기준 평균 추정':'')));
     const maxAbs=series.flat().reduce((m,p)=>Math.max(m,Math.abs(p.v)),1),tick=Math.max(1,Math.ceil(maxAbs/2)),lim=2*tick;
     const W=root.clientWidth&&root.clientWidth<570?360:720,H=240,L=40,R=12,T=18,B=30,ns='http://www.w3.org/2000/svg';
-    const svg=document.createElementNS(ns,'svg');svg.setAttribute('class','branch-svg');svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','img');svg.setAttribute('tabindex','0');svg.setAttribute('aria-label','권선점 대비 일별 리뷰 순증감 격차 · 좌우 방향키로 날짜 확인');
+    const svg=document.createElementNS(ns,'svg');svg.setAttribute('class','branch-svg');svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('role','img');svg.setAttribute('tabindex','0');svg.setAttribute('aria-label','권선점 대비 '+metric+' 리뷰 순증감 격차 · 좌우 방향키로 날짜 확인');
     const node=(tag,attrs,txt)=>{const e=document.createElementNS(ns,tag);for(const [a,v] of Object.entries(attrs))e.setAttribute(a,String(v));if(txt!=null)e.textContent=txt;svg.append(e);return e};
     const x=t=>end===start?(L+W-R)/2:L+(t-start)/(end-start)*(W-L-R),y=v=>T+(lim-v)/(2*lim)*(H-T-B);
     node('rect',{x:L,y:T,width:W-L-R,height:y(0)-T,fill:'#16a34a',opacity:'.035'});
@@ -248,19 +281,19 @@
     const segments=new Map(),points=new Map();
     for(const a of series)for(let j=0;j<a.length;j++){
       const p=a[j],prev=a[j-1],cx=x(p.t),cy=y(p.v),pk=cx+'|'+cy,pg=points.get(pk)||[];pg.push(p);points.set(pk,pg);
-      if(prev&&p.t-prev.t===step){const key=[prev.t,prev.v,p.t,p.v].join('|'),g=segments.get(key)||{prev,p,ids:[]};g.ids.push(p.i);segments.set(key,g)}
+      if(prev&&p.t-prev.t===step){const estimated=prev.estimated||p.estimated,key=[prev.t,prev.v,p.t,p.v,estimated].join('|'),g=segments.get(key)||{prev,p,estimated,ids:[]};g.ids.push(p.i);segments.set(key,g)}
     }
-    for(const g of segments.values())g.ids.forEach((i,j)=>node('line',{x1:x(g.prev.t),y1:y(g.prev.v),x2:x(g.p.t),y2:y(g.p.v),stroke:colors[i],'stroke-width':2+2.1*(g.ids.length-1-j),'stroke-linecap':'round'}));
-    for(const g of points.values())g.forEach((p,j)=>node('circle',{cx:x(p.t),cy:y(p.v),r:2.7+1.6*(g.length-1-j),fill:colors[p.i]}));
+    for(const g of segments.values())g.ids.forEach((i,j)=>node('line',{x1:x(g.prev.t),y1:y(g.prev.v),x2:x(g.p.t),y2:y(g.p.v),stroke:colors[i],'stroke-width':2+2.1*(g.ids.length-1-j),'stroke-linecap':'round','stroke-dasharray':g.estimated?'3 3':'none',opacity:g.estimated?.8:1}));
+    for(const g of points.values()){const actual=g.filter(p=>!p.estimated);actual.forEach((p,j)=>node('circle',{cx:x(p.t),cy:y(p.v),r:2.7+1.6*(actual.length-1-j),fill:colors[p.i]}))}
     const guide=node('line',{x1:0,x2:0,y1:T,y2:H-B,stroke:'#64748b','stroke-dasharray':'3 3',visibility:'hidden','pointer-events':'none'});
     const wrap=el('div','branch-chart-wrap'),tip=el('div','branch-chart-tip');tip.hidden=true;tip.style.minWidth='0';tip.style.fontSize='12px';tip.style.padding='9px 11px';tip.setAttribute('role','status');wrap.append(svg,tip);s.append(wrap);
     let active=null,pinned=false;
     function hide(){active=null;tip.hidden=true;guide.setAttribute('visibility','hidden')}
     function show(d){
-      active=d;tip.replaceChildren(el('div','branch-tip-date',iso(d.t)),el('strong','',names[0]+' '+signed(d.own)+'건'));
+      active=d;tip.replaceChildren(el('div','branch-tip-date',iso(d.t)+(d.estimated?' · 평균 추정 포함':'')),el('strong','',names[0]+' '+signed(d.own)+'건'+(d.ownEstimated?' (추정)':'')));
       for(const i of [1,3,2]){
         const p=d.values.find(v=>v.i===i),line=el('div','');
-        line.textContent=names[i]+' '+(p?signed(p.other)+'건 · 격차 '+signed(p.v)+'건':'기록 부족');line.style.color=colors[i];tip.append(line);
+        line.textContent=names[i]+' '+(p?signed(p.other)+'건'+(p.otherEstimated?' (추정)':'')+' · 격차 '+signed(p.v)+'건'+(p.estimated?' (추정)':''):'기록 부족');line.style.color=colors[i];tip.append(line);
       }
       const cx=x(d.t);guide.setAttribute('x1',cx);guide.setAttribute('x2',cx);guide.setAttribute('visibility','visible');tip.hidden=false;
       const r=svg.getBoundingClientRect(),wr=wrap.getBoundingClientRect(),px=r.left-wr.left+cx/W*r.width;
@@ -273,7 +306,17 @@
     svg.addEventListener('pointercancel',()=>{pinned=false;hide()});
     svg.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=false;hide();return}if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const j=dates.indexOf(active);show(dates[Math.max(0,Math.min(dates.length-1,j<0?0:j+(e.key==='ArrowRight'?1:-1)))])});
     svg.addEventListener('blur',()=>{pinned=false;hide()});
-    s.append(el('p','hint','비교 가능 '+fmt(dates.length)+'일 · 전날과 당일 모두 기록된 지점만 비교합니다. 미기록일은 선을 끊고, 당일은 마지막 관측 시점까지의 잠정 수치입니다.'));
+    if(cumulative){
+      const last=dates.at(-1),summary=el('div','branch-grid');
+      summary.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';summary.style.gap='5px';
+      for(const i of [1,3,2]){
+        const p=last.values.find(v=>v.i===i),c=el('div','branch-card');c.style.padding='8px';c.style.textAlign='center';
+        c.append(el('span','branch-meta',names[i]+' 대비'),el('strong','',p?signed(p.v)+'건':'—'));
+        c.lastChild.style.color=p?.v<0?'#b91c1c':p?.v>0?'#15803d':'#64748b';if(p?.estimated)c.append(el('span','branch-meta','평균 추정'));summary.append(c);
+      }
+      s.append(summary)
+    }
+    s.append(el('p','hint','실측 '+fmt(actualDays)+'일 · 평균 추정 포함 '+fmt(estimatedDays)+'일 · 미기록 구간은 앞뒤 실제 누적 수의 차이를 경과일로 나눠 균등 반영합니다. 점선은 추정 포함 구간이며 원본은 수정하지 않습니다. 첫 기록 이전·마지막 기록 이후는 추정하지 않으며 당일 기록은 잠정 수치입니다.'));
     return s;
   }
   function periods(){let b=el('div','branch-switch');for(const [d,t] of [[7,'최근 7일'],[30,'최근 30일'],[90,'최근 90일'],[99999,'전체']]){const x=button(t,()=>{period=d;render()});x.setAttribute('aria-pressed',String(period===d));b.append(x)}return b}
@@ -455,7 +498,7 @@
     const keys=tab==='all'?['baemin_orders','baemin_reviews','coupang_reviews']:tab==='baemin'?['baemin_orders','baemin_reviews']:['coupang_reviews'];
     body.append(recentCards(keys),periods());
     if(tab==='all'||tab==='baemin')body.append(barChart('baemin_orders'));
-    for(const k of keys.filter(k=>k!=='baemin_orders')){body.append(barChart(k,true),trend(k));if(k==='baemin_reviews')body.append(reviewGap207())}
+    for(const k of keys.filter(k=>k!=='baemin_orders')){body.append(barChart(k,true),trend(k));if(k==='baemin_reviews')body.append(reviewGap208())}
     if(tab==='baemin')body.append(trend('baemin_orders'));
     body.append(el('p','hint','리뷰 순증감은 삭제·표시 정책 변경도 포함한 관측 차이입니다. 판매량 추정 탭에서 권선점 실측 기준으로 별도 환산합니다. 과거 망포점 8/11 급증과 9/1 중복 날짜 기록은 원본대로 유지했습니다.'));
     body.append(button('기록 새로고침',()=>load(true),'branch-action'));
