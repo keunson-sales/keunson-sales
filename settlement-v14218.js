@@ -42,36 +42,41 @@
   const promise=Promise.all([rawPair,
    all(()=>db().from(table).select('order_date,order_id,ordered_at,fulfilment,gross,discount,commission,delivery_fee,tip_discount,pg_fee,vat,store_tip,direct_paid,net,deposit_date').eq('owner_id',id).gte('order_date',lo).lte('order_date',hi).order('order_date').order('order_id')),
    all(()=>db().from('daily_sales').select('sale_date,channel,sales,ad_spend,notes').eq('user_id',id).in('channel',['baemin','coupang']).gte('sale_date',shift(lo,-7)).lte('sale_date',hi).order('sale_date').order('channel'))
-   ,all(()=>db().from('order_compensations_v1458').select('channel,order_id,ordered_at,gross,status,reason,actual_amount,deposit_date').eq('owner_id',id).eq('channel','baemin').in('status',['approved','settled']).gte('ordered_at',low).lt('ordered_at',high).order('ordered_at').order('order_id'))
-  ]).then(([[raw,edits],actual,ad,comp])=>build(raw,edits,actual,ad,comp));
+   ,all(()=>db().from('order_compensations_v1458').select('channel,order_id,ordered_at,gross,status,reason,actual_amount,deposit_date').eq('owner_id',id).in('channel',['baemin','coupang']).in('status',['pending','approved','settled']).gte('ordered_at',low).lt('ordered_at',high).order('ordered_at').order('order_id'))
+   ,window.ksCoupangSettlement218.read(id,lo,hi,force).catch(()=>null)
+  ]).then(([[raw,edits],actual,ad,comp],couponRows)=>build(raw,edits,actual,ad,comp,couponRows));
   const entry={id,lo,hi,at,promise};cache=entry;promise.catch(()=>{if(cache===entry)cache=null});return promise;
  }
- function build(raw,edits,actual,ad,comp=[]){
-  const days=new Map(),map=new Map(edits.map(r=>[key(r),r])),compMap=new Map(comp.filter(r=>['approved','settled'].includes(r.status)).map(r=>[key(r),r]));
+ function build(raw,edits,actual,ad,comp=[],couponRows=null){
+  const days=new Map(),map=new Map(edits.map(r=>[key(r),r])),compMap=new Map(comp.filter(r=>r.channel==='coupang'?['pending','approved','settled'].includes(r.status):['approved','settled'].includes(r.status)).map(r=>[key(r),r]));
   const get=(ch,d)=>{const k=ch+'|'+d;if(!days.has(k))days.set(k,{ch,d,raw:new Map(),real:new Map(),ad:null});return days.get(k)};
   for(const r of raw){const x=map.get(key(r));if(x&&['cancel','exclude'].includes(x.action))continue;const day=isoDay(r.ordered_at);get(r.channel,day).raw.set(r.order_id,x&&x.action!=='restore'?{...r,gross:x.gross,discount:x.discount,tip:x.tip,discount_known:x.discount!=null}:r)}
   for(const a of actual)get('baemin',a.order_date).real.set(a.order_id,{...a,channel:'baemin'});
+  for(const a of couponRows||[]){const d=get('coupang',a.order_date);(d.couponRows??=[]).push(a);if(window.ksCoupangSettlement218.normal(a.status)){const adVat=Math.round(a.ad_fee/10),adGross=a.ad_fee+adVat;d.real.set(a.order_id,{...a,channel:'coupang',fulfilment:/포장|픽업/.test(a.order_type)?'pickup':'platform',discount:a.coupon+a.instant_discount,tip_discount:0,store_tip:0,direct_paid:0,actual_net:a.net,actual_ad:adGross,vat:a.vat-adVat,net:a.net+adGross});}}
+  days.couponReadOK=couponRows!==null;
   const knownAds=ad.filter(a=>a.ad_spend!=null&&Number.isFinite(Number(a.ad_spend))&&window.ksKnownAdSpend1499(a));for(const a of knownAds){const d=days.get(a.channel+'|'+a.sale_date);if(d)d.ad=Number(a.ad_spend);}
   const hist=actual.slice().sort((a,b)=>a.order_date.localeCompare(b.order_date)),rateCache=new Map();
   for(const d of days.values()){
    if(!rateCache.has(d.d))rateCache.set(d.d,C.rate(hist.filter(r=>r.order_date>=shift(d.d,-7)&&r.order_date<d.d)));
    const rate=rateCache.get(d.d);d.rate=rate;d.rows=[];d.issues=[];d.missing=0;d.matched=0;d.unpriced=0;d.comp=[];
-   for(const [id,r] of d.raw){const a=d.real.get(id);if(a){d.rows.push({...a,raw:r,actual:true});d.matched++;if(Number(r.gross)!==a.gross||r.discount_known===true&&Number(r.discount)!==a.discount||a.fulfilment==='store'&&Number(r.tip)!==a.store_tip)d.issues.push({r:a,raw:r,reasons:['실시간 주문과 금액 불일치']});continue}
-    const cp=compMap.get(key(r));if(d.ch==='baemin'&&cp&&map.get(key(r))?.action==='restore'){d.comp.push({...cp,raw:r});continue;}
+   for(const [id,r] of d.raw){const a=d.real.get(id);if(a){d.rows.push({...a,raw:r,actual:true});d.matched++;if(Number(r.gross)!==a.gross||d.ch==='baemin'&&r.discount_known===true&&Number(r.discount)!==a.discount||a.fulfilment==='store'&&Number(r.tip)!==a.store_tip)d.issues.push({r:a,raw:r,reasons:['실시간 주문과 금액 불일치']});continue}
+    const cp=compMap.get(key(r));if(cp&&map.get(key(r))?.action==='restore'){d.comp.push({...cp,raw:r});continue;}
     d.missing++;const x=d.ch==='baemin'?C.estimate(r,rate):coupon(r);if(x)d.rows.push({...x,channel:d.ch,order_date:d.d,ordered_at:r.ordered_at,raw:r,actual:false});else{d.unpriced++;d.issues.push({r,raw:r,reasons:['정산 계산 정보 부족']})}
    }
    for(const [id,a] of d.real)if(!d.raw.has(id)){d.rows.push({...a,actual:true});d.issues.push({r:a,reasons:['정산자료에는 있으나 실시간 주문 없음 또는 제외됨']})}
    for(const a of d.rows){const reasons=[];const ratio=a.gross>0?(a.net+a.direct_paid)/a.gross:null,discount=a.gross>0?discountTotal(a)/a.gross:0;
     if(ratio!==null&&ratio<.45)reasons.push((a.actual?'정산율':'예상 정산율')+' 45% 미만');
     if(discount>=.25)reasons.push('매장부담 총 할인율 25% 이상');
-    if(a.actual&&a.fulfilment==='platform'&&a.delivery_fee!==3400)reasons.push('기준 배달비 3,400원과 다름');
-    if(a.actual&&a.tip_discount!==0&&a.tip_discount!==909)reasons.push('기준 배달팁 할인 패턴과 다름');
-    if(a.actual&&a.fulfilment!=='unknown'){const base=Math.max(0,a.gross-a.discount-(a.fulfilment==='platform'&&a.tip_discount===909?1000:0));if(Math.abs(a.commission-Math.round(base*(a.fulfilment==='platform'?.078:.068)))>2)reasons.push('중개료 패턴 차이')}
-    if(a.actual&&Math.abs(a.vat-[a.commission,a.delivery_fee,a.tip_discount,a.pg_fee].reduce((s,n)=>s+Math.round(n*.1),0))>1)reasons.push('부가세 패턴 차이');
+    if(d.ch==='baemin'&&a.actual&&a.fulfilment==='platform'&&a.delivery_fee!==3400)reasons.push('기준 배달비 3,400원과 다름');
+    if(d.ch==='baemin'&&a.actual&&a.tip_discount!==0&&a.tip_discount!==909)reasons.push('기준 배달팁 할인 패턴과 다름');
+    if(d.ch==='baemin'&&a.actual&&a.fulfilment!=='unknown'){const base=Math.max(0,a.gross-a.discount-(a.fulfilment==='platform'&&a.tip_discount===909?1000:0));if(Math.abs(a.commission-Math.round(base*(a.fulfilment==='platform'?.078:.068)))>2)reasons.push('중개료 패턴 차이')}
+    if(d.ch==='baemin'&&a.actual&&Math.abs(a.vat-[a.commission,a.delivery_fee,a.tip_discount,a.pg_fee].reduce((s,n)=>s+Math.round(n*.1),0))>1)reasons.push('부가세 패턴 차이');
     if(reasons.length){const existing=d.issues.find(x=>x.r.order_id===a.order_id);if(existing)existing.reasons.push(...reasons);else d.issues.push({r:a,raw:a.raw,reasons})}
    }
    d.expected=d.raw.size-d.comp.length;d.adEstimated=false;if(d.ad==null&&d.raw.size){const refs=knownAds.filter(a=>a.channel===d.ch&&a.sale_date>=shift(d.d,-7)&&a.sale_date<d.d&&Number(a.sales)>0),base=sum(refs,'sales'),gross=[...d.raw.values()].reduce((s,r)=>s+Number(r.gross||0)+(window.ksFulfilment14109?.fee(r)??0),0);if(base>0){d.ad=Math.round(gross*sum(refs,'ad_spend')/base);d.adEstimated=true;}}
-   d.state=d.d===day()?'estimate':d.ch==='coupang'?'estimate':d.missing&&d.real.size===0?'missing':d.missing||d.matched!==d.real.size?'partial':d.expected===0&&d.comp.length?'compensation':'complete';
+   const couponGrossMatch=d.ch==='coupang'&&d.real.size>0&&d.matched===d.real.size&&d.missing===0&&d.unpriced===0&&[...d.real].every(([id,a])=>Number(d.raw.get(id)?.gross)===a.gross);
+   d.couponComplete=!!couponGrossMatch&&d.d<day();if(d.ch==='coupang'&&d.real.size){const actualAd=sum([...d.real.values()],'actual_ad');if(d.couponComplete){d.ad=actualAd;d.adEstimated=false;}else if(d.ad!=null&&d.ad<actualAd){d.ad=null;d.adEstimated=true;}}
+   d.state=d.d===day()?'estimate':d.ch==='coupang'?(d.couponComplete?'complete':d.real.size?'partial':'missing'):d.missing&&d.real.size===0?'missing':d.missing||d.matched!==d.real.size?'partial':d.expected===0&&d.comp.length?'compensation':'complete';
   }return days;
  }
  function coupon(r){const g=Number(r.gross),d=Number(r.discount);if(r.gross==null||r.discount==null||r.discount_known!==true||!Number.isSafeInteger(g)||!Number.isSafeInteger(d)||g<d||d<0||/포장|픽업/.test(r.kind||''))return null;
@@ -102,7 +107,7 @@
   for(const [i,w] of ['일','월','화','수','목','금','토'].entries()){const n=node('div',w,'ks172weekday');if(i===0)n.style.color='#dc2626';if(i===6)n.style.color='#2563eb';cal.append(n)}
   const offset=new Date(calendarMonth+'T00:00:00Z').getUTCDay(),n=Number(last(calendarMonth).slice(8));for(let i=0;i<offset;i++)cal.append(node('div',null,'ks174blank'));
   for(let i=1;i<=n;i++){const d=calendarMonth.slice(0,8)+String(i).padStart(2,'0'),data=days.get(ch+'|'+d),future=d>day(),b=button('',()=>{start.value=end.value=d;load()},'ks172day');b.disabled=future;b.dataset.selected=String(d>=start.value&&d<=end.value);b.dataset.today=String(d===day());b.dataset.weekday=String((offset+i-1)%7);b.setAttribute('aria-label',d+' 정산 상세 조회');b.append(node('strong',String(i),'ks174date'));
-   if(data&&(data.raw.size||data.real.size)){const a=agg([data]);b.dataset.status=data.state;b.append(node('small',({complete:'수집완료',partial:'부분수집',missing:'미수집',estimate:'예상',compensation:'별도 보전'}[data.state]),'ks174state'),node('small',a.settle==null?'—':pct(a.settle),'ks174rate'));if(ch==='baemin'){b.append(node('small',data.matched+'/'+data.expected+'건','ks174count'));if(data.comp.length)b.append(node('small','보전 '+data.comp.length+'건','ks174comp'));}else b.append(node('small',data.raw.size+'건','ks174count'));const reviewCount=new Set(data.issues.map(x=>x.r.order_id)).size;if(reviewCount)b.append(node('small','검토 '+reviewCount+'건','ks185review'));}
+   if(data&&(data.raw.size||data.real.size||data.couponRows?.length)){const a=agg([data]);b.dataset.status=data.state;b.append(node('small',({complete:'수집완료',partial:'부분수집',missing:'미수집',estimate:'예상',compensation:'별도 보전'}[data.state]),'ks174state'),node('small',a.settle==null?'—':pct(a.settle),'ks174rate'));if(ch==='baemin'||ch==='coupang'){b.append(node('small',data.matched+'/'+data.expected+'건','ks174count'));if(data.comp.length)b.append(node('small','보전 '+data.comp.length+'건','ks174comp'));}else b.append(node('small',data.raw.size+'건','ks174count'));const reviewCount=new Set(data.issues.map(x=>x.r.order_id)).size;if(reviewCount)b.append(node('small','검토 '+reviewCount+'건','ks185review'));}
    else{b.dataset.status=future?'future':'empty';if(!future)b.append(node('small','자료 없음','ks174count'));}cal.append(b)}
   return calendar;
  }
@@ -122,13 +127,13 @@
   result.replaceChildren();const chs=mode==='home'?['baemin','coupang']:[mode],a=agg(selectDays(days,chs,s,e)),da=agg(selectDays(days,chs,e,e)),p=shift(e,-1),pa=agg(selectDays(days,chs,p,p)),m=month(e),completed=e===day()?shift(e,-1):e,pm=monthShift(m,-1),pEnd=shift(pm,Math.min(Number(completed.slice(8)),Number(last(pm).slice(8)))-1),mt=completed>=m?agg(selectDays(days,chs,m,completed)):agg([]),pt=completed>=m&&pm>=cutoff?agg(selectDays(days,chs,pm,pEnd)):agg([]);
   cards(result,a,da,pa,mt,pt,e);
   const note=node('p',s+' ~ '+e+' · 실시간 '+a.rawN+'건 · 수집 정산 '+a.actual.length+'건 · 예상 '+a.rows.filter(r=>!r.actual).length+'건'+(a.comp.length?' · 별도 보전 '+a.comp.length+'건':'')+(a.unpriced?' · 계산 불가 '+a.unpriced+'건':'')+(a.adEstimated?' · 광고비 예상 포함':'')+(a.missingAd?' · 광고비 미입력 '+a.missingAd+'채널·일':''),'ks172topnote');result.append(note);
-  if(mode==='home'){const h=sec(result,'채널별 정산 현황');for(const [ch,label] of [['baemin','배민'],['coupang','쿠팡']]){const g=agg(selectDays(days,[ch],s,e)),card=node('div',null,'ks171card');card.style.marginBottom='8px';card.append(button(label+' 상세 보기',()=>{mode=ch;load()}),node('b',pct(g.settle)+' · '+(g.rows.length?money(g.total):'—')),node('small',ch==='baemin'?'수집 '+g.actual.length+'건 / '+(g.rawN-g.comp.length)+'건'+(g.comp.length?' · 별도 보전 '+g.comp.length+'건':''):'잠정 패턴 예측 · '+g.rows.length+'건'));h.append(card)}
+  if(mode==='home'){const h=sec(result,'채널별 정산 현황');for(const [ch,label] of [['baemin','배민'],['coupang','쿠팡']]){const g=agg(selectDays(days,[ch],s,e)),card=node('div',null,'ks171card');card.style.marginBottom='8px';card.append(button(label+' 상세 보기',()=>{mode=ch;load()}),node('b',pct(g.settle)+' · '+(g.rows.length?money(g.total):'—')),node('small',ch==='baemin'?'수집 '+g.actual.length+'건 / '+(g.rawN-g.comp.length)+'건'+(g.comp.length?' · 별도 보전 '+g.comp.length+'건':''):'실제 정산 '+g.actual.length+'건 / '+(g.rawN-g.comp.length)+'건 · 미수집 예상 별도'));h.append(card)}
    const b=selectDays(days,['baemin'],s,e).filter(d=>d.d<day()&&(d.raw.size||d.real.size)),complete=b.filter(d=>['complete','compensation'].includes(d.state)).length;h.append(node('p','배민 수집완료 '+complete+'일 / 주문자료 '+b.length+'일 · 미수집·부분수집 '+(b.length-complete)+'일','hint'));details(result,a);return;
   }
-  const c=sec(result,mode==='baemin'?'정산자료 수집 달력':'패턴 기반 정산 달력');c.append(calendarRender(days,mode),node('p',mode==='baemin'?'초록 수집완료 · 주황 미수집 · 노랑 부분수집 · 파랑 오늘 예상 · 보라 별도 보전 · 날짜 클릭 시 일별 조회':'파랑 예상 정산 · 날짜 클릭 시 일별 계산 내역 조회','ks172legend'));
+  const c=sec(result,'정산자료 수집 달력');c.append(calendarRender(days,mode),node('p',mode==='baemin'?'초록 수집완료 · 주황 미수집 · 노랑 부분수집 · 파랑 오늘 예상 · 보라 별도 보전 · 날짜 클릭 시 일별 조회':'초록 대조완료 · 노랑 부분수집 · 주황 미수집 · 파랑 오늘 예상 · 날짜 클릭 시 일별 조회','ks172legend'));
   if(mode==='baemin'){const misses=a.ds.filter(d=>d.d<day()&&d.missing);if(misses.length)c.append(node('p','미등록 '+misses.length+'일 · '+misses.reduce((n,d)=>n+d.missing,0)+'건. 미수집 자체는 체크 주문에 포함하지 않습니다.','hint'))}
-  else c.append(node('p','잠정 공식: 상품매출 7.8% 중개료, 할인 후 금액 3% 결제료, 건당 3,400원 배달비, 관련 부가세 10%. 실제 자료 검증 전이며 포장·할인 미확인 주문은 계산 제외. 주문별 광고비 대신 입력된 일별 광고비를 별도 차감합니다.','hint'));
-  if(mode==='baemin'&&a.comp.length){const cp=sec(result,'별도 보전 주문 · '+a.comp.length+'건');for(const r of a.comp){const l=node('div',null,'ks172issue');l.append(button(r.order_id,()=>receipt({r:r.raw,raw:r.raw,reasons:['별도 보전 · '+(r.status==='settled'?'정산완료':'정산예정'),r.reason||'',r.actual_amount==null?'실제 보전금액 미확정':'보전금액 '+money(r.actual_amount)]})),node('span',isoDay(r.ordered_at)),node('span',r.status==='settled'?'정산완료':'정산예정'),node('span','상품 '+money(r.gross)),node('small',r.actual_amount==null?'실제 보전금액 미확정':('실제 보전금액 '+money(r.actual_amount))));cp.append(l)}cp.append(node('p','일반 정산 수집 대상 및 일반 정산율 계산에서 제외합니다. 매출 원본과 기존 보전 관리는 변경하지 않습니다.','hint'));}
+  else c.append(node('p','등록된 실제 정산 우선 · 미수집 주문은 기존 패턴 추정. 정산예정은 입금완료와 다릅니다. 광고비 VAT는 주문별 10% 반올림으로 분리한 참고값입니다.','hint'));
+  if(a.comp.length){const cp=sec(result,'별도 보전 주문 · '+a.comp.length+'건');for(const r of a.comp){const l=node('div',null,'ks172issue');l.append(button(r.order_id,()=>receipt({r:r.raw,raw:r.raw,reasons:['별도 보전 · '+(r.status==='settled'?'정산완료':r.status==='pending'?'검토중':'정산예정'),r.reason||'',r.actual_amount==null?'실제 보전금액 미확정':'보전금액 '+money(r.actual_amount)]})),node('span',isoDay(r.ordered_at)),node('span',r.status==='settled'?'정산완료':r.status==='pending'?'검토중':'정산예정'),node('span','상품 '+money(r.gross)),node('small',r.actual_amount==null?'실제 보전금액 미확정':('실제 보전금액 '+money(r.actual_amount))));cp.append(l)}cp.append(node('p','일반 정산 수집 대상 및 일반 정산율 계산에서 제외합니다. 매출 원본과 기존 보전 관리는 변경하지 않습니다.','hint'));}
   issueList(result,a);chart(result,a);
   if(mode==='baemin'&&window.ksSettlementReference180?.mountMonthly){
    const snapshots=new Map(),live=async(lo,hi)=>{
@@ -151,12 +156,12 @@
   const s=start.value,e=end.value,t=day();for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));$('ks171file').hidden=false;$('ks171file').textContent=mode==='coupang'?'쿠팡 JSON 불러오기':'배민 JSON 불러오기';couponPreview.hidden=mode!=='coupang'||!couponPreview.childNodes.length;
   if(!C.validDate(s)||!C.validDate(e)||s<cutoff||e>t||s>e||(Date.parse(e)-Date.parse(s))/86400000>30){status.textContent='12월 1일 이후 최대 31일 범위로 조회하세요.';return}
   if(month(e)!==calendarMonth)calendarMonth=month(e);
-  const n=++seq;status.textContent='정산자료 조회 중…';try{const id=await owner(),lo=max(cutoff,min(s,calendarMonth,monthShift(month(e),-1),shift(s,-7))),hi=min(t,max(e,last(calendarMonth)));const days=await dataset(id,lo,hi,force);if(n!==seq)return;loaded=days;render(days,s,e,id,lo,hi);status.textContent='조회 완료';if(mode==='coupang'||mode==='home'){try{const rows=await window.ksCoupangSettlement218.read(id,s,e,force);if(n!==seq)return;const host=node('div');result.prepend(host);window.ksCoupangSettlement218.render(host,rows,days,s,e);}catch(err){if(n===seq)result.prepend(node('p','쿠팡 실제 정산 조회 실패: '+err.message,'hint'));}}}catch(err){if(n===seq){result.replaceChildren();status.textContent='조회 실패: '+err.message}}
+  const n=++seq;status.textContent='정산자료 조회 중…';try{const id=await owner(),lo=max(cutoff,min(s,calendarMonth,monthShift(month(e),-1),shift(s,-7))),hi=min(t,max(e,last(calendarMonth)));const days=await dataset(id,lo,hi,force);if(n!==seq)return;loaded=days;render(days,s,e,id,lo,hi);status.textContent='조회 완료';if(mode==='coupang'||mode==='home'){try{if(!days.couponReadOK)throw Error('등록 자료를 읽지 못했습니다');const rows=[...days.values()].flatMap(d=>d.couponRows||[]);if(n!==seq)return;const host=node('div');result.prepend(host);window.ksCoupangSettlement218.render(host,rows,days,s,e);}catch(err){if(n===seq)result.prepend(node('p','쿠팡 실제 정산 조회 실패: '+err.message,'hint'));}}}catch(err){if(n===seq){result.replaceChildren();status.textContent='조회 실패: '+err.message}}
  }
  $('ks171today').onclick=()=>{start.value=end.value=day();calendarMonth=month(day());load()};
  $('ks171yesterday').onclick=()=>{start.value=end.value=shift(day(),-1);calendarMonth=month(end.value);load()};
  $('ks171reload').onclick=()=>load(true);
- return {load,financeDataset:dataset,show(){active=true;load()},hide(){active=false;seq++;loaded=null;result.replaceChildren();},invalidate(){cache=null;},afterCouponImport(d){mode='coupang';start.value=end.value=d;calendarMonth=month(d);cache=null;return load(true)},mode(){return mode},afterImport(d){mode='baemin';start.value=end.value=d;calendarMonth=month(d);cache=null;return load()},onAccept(){mode='baemin';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));$('ks171file').hidden=false;}};
+ return {load,financeDataset:dataset,show(){active=true;load()},hide(){active=false;seq++;loaded=null;result.replaceChildren();},invalidate(){cache=null;},afterCouponImport(d){mode='coupang';start.value=end.value=d;calendarMonth=month(d);cache=null;window.dispatchEvent(new Event('ks-settlement-finance-changed'));return load(true)},mode(){return mode},afterImport(d){mode='baemin';start.value=end.value=d;calendarMonth=month(d);cache=null;return load()},onAccept(){mode='baemin';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));$('ks171file').hidden=false;}};
 })(C);
  const load=()=>dash.load();
  function accept(payload){
