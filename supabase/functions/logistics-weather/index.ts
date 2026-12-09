@@ -1,0 +1,32 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+const locations=[['경기 수원',37.251,127.025],['경기 이천',37.2723,127.435],['경기 안성',37.0078,127.2797],['충남 천안',36.8151,127.1139],['충북 청주',36.6424,127.489],['충북 충주',36.991,127.9259],['충청권 대전',36.3504,127.3845],['경북 상주',36.4109,128.159],['경북 김천',36.1398,128.1136],['경북 안동',36.5684,128.7294],['경상권 대구',35.8714,128.6014],['경남 창원',35.2279,128.6811],['경남 진주',35.1803,128.1076]];
+function grid(lat,lon){const rad=Math.PI/180,re=6371.00877/5,sl1=30*rad,sl2=60*rad,olon=126*rad,olat=38*rad;const sn=Math.log(Math.cos(sl1)/Math.cos(sl2))/Math.log(Math.tan(Math.PI/4+sl2/2)/Math.tan(Math.PI/4+sl1/2)),sf=Math.pow(Math.tan(Math.PI/4+sl1/2),sn)*Math.cos(sl1)/sn,ro=re*sf/Math.pow(Math.tan(Math.PI/4+olat/2),sn),ra=re*sf/Math.pow(Math.tan(Math.PI/4+lat*rad/2),sn);let th=lon*rad-olon;if(th>Math.PI)th-=2*Math.PI;if(th<-Math.PI)th+=2*Math.PI;th*=sn;return [Math.floor(ra*Math.sin(th)+43.5),Math.floor(ro-ra*Math.cos(th)+136.5)];}
+function amount(v){if(v==null)return null;const s=String(v).trim();if(/^(강수|적설)\s*없음$/.test(s)||s==='0')return 0;const m=s.match(/^(\d+(?:\.\d+)?)(?:\s*(?:mm|cm))?(?:\s*(?:미만|이상|~\s*\d+(?:\.\d+)?\s*(?:mm|cm)?))?$/i);if(!m)return null;return s.includes('미만')?0:Number(m[1]);}
+const dayOf=t=>new Date(t+9*3600000).toISOString().slice(0,10);
+function analyze(items,name,now){const by=new Map();for(const r of items){if(!['PCP','SNO','PTY'].includes(r.category)||!/^\d{8}$/.test(String(r.fcstDate))||!/^\d{4}$/.test(String(r.fcstTime)))continue;const d=String(r.fcstDate),t=String(r.fcstTime),time=Date.parse(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+'T'+t.slice(0,2)+':'+t.slice(2)+':00+09:00');if(!Number.isFinite(time)||time<now-3600000)continue;let x=by.get(time);if(!x){x={time};by.set(time,x)}x[r.category]=r.fcstValue;}
+const rows=[...by.values()].sort((a,b)=>a.time-b.time).filter(x=>x.PCP!=null&&x.SNO!=null&&x.PTY!=null).map(x=>{const p=amount(x.PCP),s=amount(x.SNO),pty=Number(x.PTY);return{time:x.time,rain:p==null||!Number.isFinite(pty)?null:([3,7].includes(pty)?0:p),snow:s};});const risks=new Map();
+for(const [kind,n,warning,alarm] of [['rain',3,60,90],['rain',12,110,180],['snow',24,5,20]])for(let end=0;end<rows.length;end++){let total=0,w=[];for(let k=end;k>=0&&rows[end].time-rows[k].time<n*3600000;k--){if(rows[end].time-rows[k].time!==(end-k)*3600000||rows[k][kind]==null)break;w.push(rows[k]);total+=rows[k][kind];}if(total<warning)continue;const level=total>=alarm?'severe':'warning';for(const d of new Set(w.filter(x=>x[kind]>0).map(x=>dayOf(x.time)))){const key=d+'|'+kind,old=risks.get(key),r={date:d,region:name,kind,level,amount:Math.round(total*10)/10,hours:n};if(!old||(level==='severe'&&old.level!=='severe')||(level===old.level&&total/warning>old.amount/(kind==='snow'?5:old.hours===3?60:110)))risks.set(key,r);}}
+return {region:name,from:rows.length?dayOf(rows[0].time):null,to:rows.length?dayOf(rows.at(-1).time):null,hours:rows.filter(x=>x.rain!=null&&x.snow!=null).length,risks:[...risks.values()]};}
+Deno.serve(async req=>{
+ const reply=(body,status=200)=>Response.json(body,{status});
+ if(req.method!=='POST')return reply({error:'POST required'},405);
+ const secret=Deno.env.get('PUBLIC_DATA_SYNC_SECRET'),url=Deno.env.get('SUPABASE_URL'),role=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),apiKey=Deno.env.get('PUBLIC_DATA_API_KEY');
+ if(!secret||secret.length<32||req.headers.get('x-sync-secret')!==secret)return reply({error:'Forbidden'},403);
+ if(!url||!role||!apiKey)return reply({error:'Missing configuration'},503);
+ const db=createClient(url,role,{auth:{persistSession:false,autoRefreshToken:false}});
+ const now=Date.now(),base=new Date(now+9*3600000-20*60000);
+ while(![2,5,8,11,14,17,20,23].includes(base.getUTCHours()))base.setUTCHours(base.getUTCHours()-1);
+ const date=base.toISOString().slice(0,10).replaceAll('-',''),time=String(base.getUTCHours()).padStart(2,'0')+'00',issue=date+' '+time;
+ const {data:old,error:readError}=await db.from('store_public_data').select('payload,fetched_at').eq('source','logistics').eq('record_key','route-forecast-v1').maybeSingle();
+ if(readError)return reply({error:'Cache read failed'},500);
+ if(old?.payload?.issue===issue&&old.payload.covered===locations.length&&now-Date.parse(old.fetched_at)<3*3600000)return reply({success:true,cached:true,covered:old.payload.covered});
+ let key=apiKey.trim();if(/%[0-9a-f]{2}/i.test(key))key=decodeURIComponent(key);
+ async function point(loc){const [name,lat,lon]=loc,[nx,ny]=name==='경기 수원'?[60,120]:grid(lat,lon);const items=[];for(let page=1;page<=3;page++){const endpoint=new URL('https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst');endpoint.search=new URLSearchParams({ServiceKey:key,pageNo:String(page),numOfRows:'1000',dataType:'JSON',base_date:date,base_time:time,nx:String(nx),ny:String(ny)}).toString();const r=await fetch(endpoint,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json(),h=j.response?.header,b=j.response?.body;if(!['00','0','0000','NORMAL_CODE'].includes(String(h?.resultCode))||!b)throw Error('forecast API');const list=Array.isArray(b.items?.item)?b.items.item:[];items.push(...list);if(items.length>=Number(b.totalCount)||list.length<1000)break;if(page===3)throw Error('forecast pagination');}const a=analyze(items,name,now);if(a.hours<3)throw Error('forecast coverage');return a;}
+ const results=[];for(let p=0;p<locations.length;p+=5)results.push(...await Promise.allSettled(locations.slice(p,p+5).map(point)));
+ const ok=results.flatMap(x=>x.status==='fulfilled'?[x.value]:[]),failed=results.flatMap((x,i)=>x.status==='rejected'?[locations[i][0]]:[]);
+ if(!ok.length)return reply({success:false,error:'All forecast locations unavailable',covered:0},502);
+ const stamp=new Date().toISOString(),payload={issue,checked_at:stamp,source:'기상청 단기예보',covered:ok.length,total:locations.length,locations:ok.map(({risks,...x})=>x),failed,risks:ok.flatMap(x=>x.risks).sort((a,b)=>a.date.localeCompare(b.date))};
+ const {error}=await db.from('store_public_data').upsert({source:'logistics',record_key:'route-forecast-v1',data_date:dayOf(now),payload,fetched_at:stamp},{onConflict:'source,record_key'});
+ if(error)return reply({success:false,error:'Cache save failed'},500);
+ return reply({success:true,covered:ok.length,total:locations.length,risks:payload.risks.length,failed});
+});
