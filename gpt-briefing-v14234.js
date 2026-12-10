@@ -232,6 +232,32 @@ function section(title,value){
  else el.append(node('div',typeof value==='string'?value:JSON.stringify(value,null,2),'ksBriefText230'));
  content.append(el);return el;
 }
+function openGptExplain241(p,d,index,label,target,actual,prior){
+ const api=window.ksForecastExplain241;if(!api)return;const m=api.money;
+ api.open(label,target,actual,ui=>{
+ const {p:line,section,table}=ui,f=index===0?prior?.payload?.forecast||{}:p.forecast||{},day=index===0?shift(d,-1):d;
+ if(!Number.isFinite(target)){line('저장된 예측 자료가 없습니다.','hint');return}
+ if(index===0||index===1){
+ if(f.sales!==target){line('표시된 최초 예측값과 현재 저장된 설명이 일치하지 않아 상세 근거를 표시할 수 없습니다.','hint');return}
+ section('저장된 예측 근거');line(day+' · '+(f.as_of||f.basis||'저장 시점 정보 미등록'));if(f.basis&&f.as_of)line(f.basis);
+ if(f.summary||f.short_summary)line(f.summary||f.short_summary);else line('상세 판단 근거 미등록','hint');
+ if(Array.isArray(f.range)&&f.range.length===2&&f.range.every(Number.isFinite))line('전망 범위 '+m(f.range[0])+' ~ '+m(f.range[1]));
+ const ch=f.channels||f.channel_daily?.[day];if(validChannels234(ch,target)){section('플랫폼별 구성');table(['플랫폼','예상액'],keys239.map(k=>[window.ksGptCommon231?.names?.[k]||k,m(ch[k])]))}
+ line('당시 GPT에 저장된 설명입니다. 최초 배분과 설명이 나중에 수정되었는지는 확인되지 않을 수 있습니다.','hint');return
+ }
+ if(index===2){
+ section('월 예상매출 근거');if(f.month_summary)line(f.month_summary);
+ const end=d.slice(0,7)+'-'+String(new Date(Number(d.slice(0,4)),Number(d.slice(5,7)),0).getDate()).padStart(2,'0'),days=[];for(let t=d;t<=end;t=shift(t,1))days.push(t);
+ const rows=days.map(t=>[t,f.daily_sales?.[t]??(t===d?f.sales:null)]),complete=rows.every(r=>Number.isFinite(r[1])),rest=complete?rows.reduce((s,r)=>s+r[1],0):null;
+ table(['구분','금액'],[['오늘~월말 저장 예측 합계',m(rest)],['월 예상액에서 잔여 전망을 뺀 금액',m(Number.isFinite(rest)?target-rest:null)],['월 예상매출',m(target)]]);
+ line('두 번째 금액은 저장 월 예상액에서 일별 전망 합계를 뺀 역산값이며, 당시 완료 실적 원본과 동일한지는 별도 확인이 필요합니다. GPT 월 예측은 브리핑 저장 시점 기준입니다.','hint');section('일별 예상매출');table(['날짜','예상액'],rows.map(r=>[r[0].slice(5),m(r[1])]));return
+ }
+ section('저장된 예상손익 근거');table(['항목','금액'],[['월 예상매출',m(f.month_sales)],['월 예상 잠정손익',m(target)],['예상 손익률',Number.isFinite(f.month_sales)&&f.month_sales>0?(100*target/f.month_sales).toFixed(1)+'%':'—']]);
+ if(f.profit_summary||f.month_profit_summary)line(f.month_profit_summary||f.profit_summary);else line('월 손익의 원가·인건비·정산·운영비 세부 금액은 이 브리핑에 별도로 저장되지 않았습니다. 임의로 비용을 역산해 배분하지 않습니다.','hint');
+ if(f.summary)line(f.summary);if(f.month_summary)line(f.month_summary);
+ line('GPT 예상 손익은 저장된 브리핑 값이며 프로그램의 실시간 Gemini 잠정손익 계산과 기준이 다를 수 있습니다.','hint');
+ });
+}
 function renderGptCommon(p,d){
  const data=context?.data?.owner===owner?context.data:null;
  const actualDay=day=>{const v=data?.dayMap?.get(day)||data?.historyMap?.get(day);return v?.saleCount>0&&Number.isFinite(v.sales)?v.sales:null};
@@ -249,7 +275,7 @@ function renderGptCommon(p,d){
  };head.append(node('small',label),link);card.append(head)}else card.append(node('small',label));
  card.append(node('strong',money(target)),node('p',hint,'hint'),node('small',actualLabel,'ksGoalActualLabel1495'),node('b',money(actual),'ksGoalActual1495'));
  const pct=Number.isFinite(actual)&&Number.isFinite(target)&&target>0?actual/target*100:null,done=pct!==null&&pct>=100;card.classList.toggle('ksGoalDone1495',done);card.classList.toggle('ksGoalMiss1498',index===0&&pct!==null&&pct<100);
- const row=node('div',null,'ksGoalRow1495');row.append(node('span',index===3?'손익 달성률':'매출 달성률'),node('b',pct===null?'—':pct.toFixed(1)+'%'));const track=node('div',null,'ksGoalTrack1495'),fill=node('i');fill.style.width=(pct===null?0:Math.min(100,Math.max(0,pct)))+'%';track.append(fill);card.append(row,track);if(pct!==null)card.append(node('small',done?'목표 달성 · 초과 '+money(actual-target):'목표까지 '+money(target-actual),'hint'));cards.append(card)
+ const row=node('div',null,'ksGoalRow1495');row.append(node('span',index===3?'손익 달성률':'매출 달성률'),node('b',pct===null?'—':pct.toFixed(1)+'%'));const track=node('div',null,'ksGoalTrack1495'),fill=node('i');fill.style.width=(pct===null?0:Math.min(100,Math.max(0,pct)))+'%';track.append(fill);card.append(row,track);if(pct!==null)card.append(node('small',done?'목표 달성 · 초과 '+money(actual-target):'목표까지 '+money(target-actual),'hint'));window.ksForecastExplain241?.bind(card,()=>openGptExplain241(p,d,index,label,target,actual,prior));cards.append(card)
  }
  if(provider==='gpt'&&sharedSchedule){const fold=node('details',null,'panel ksBriefOptional237');fold.append(node('summary','경영일정 · 등록 정보 보기'),sharedSchedule);content.append(fold)}
  const detail=node('section',null,'panel');detail.id='ksGptForecast231';detail.append(node('h2','GPT AI 매출 예측'));
