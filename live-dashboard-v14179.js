@@ -137,7 +137,7 @@
     while(cache.size>12)cache.delete(cache.keys().next().value);
     return promise;
   }
-  let ai=null,currentMount=null,selection='all',groupMode='1',compareMode='prev',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
+  let ai=null,aiProvider236='gemini',gptCache236=new Map(),gptFlights236=new Map(),aiEpoch236=0,currentMount=null,selection='all',groupMode='1',compareMode='prev',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
   const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x};
   const add=(parent,tag,cls,txt)=>{const x=el(tag,cls,txt);parent.append(x);return x};
   function hideTip(){if(tipNode)tipNode.hidden=true;tipAnchor=null;}
@@ -177,6 +177,13 @@
     const row=add(card,'div','ks1491metric');add(row,'strong','ks1491value',value==null?'—':format(value)+unit);
     const side=add(row,'div','ks1491side');change(side,value??0,prior);add(side,'small','',prior==null?label+' —':'('+label+' '+format(prior)+unit+')');
   }
+
+  const channelKeys236=CHANNELS.map(x=>x[0]==='special'?'delivery_special':x[0]);
+  function validChannels236(g,total){return !!g&&Number.isSafeInteger(total)&&total>=0&&channelKeys236.every(k=>Number.isSafeInteger(g[k])&&g[k]>=0)&&channelKeys236.reduce((sum,k)=>sum+g[k],0)===total}
+  function geminiChannels236(owner,d,total){try{const snap=JSON.parse(localStorage.getItem('ks-channel-goals1498:'+owner)||'{}')[d];return snap?.total===total&&validChannels236(snap.channels,total)?snap.channels:null}catch{return null}}
+  function currentForecast236(owner,d,p){if(p==='gpt')return gptCache236.get(JSON.stringify([owner,d]))?.value||null;if(ai?.owner!==owner||ai?.date!==d)return null;return {...ai,channels:validChannels236(ai.channels,ai.sales)?ai.channels:geminiChannels236(owner,d,ai.sales)}}
+  async function readGpt236(db,owner,d,force=false){const key=JSON.stringify([owner,d]),cached=gptCache236.get(key);if(!force&&cached&&Date.now()-cached.at<300000)return cached.value;if(gptFlights236.has(key))return gptFlights236.get(key);const epoch=aiEpoch236;const job=(async()=>{const r=await db.from('ks_gpt_briefings_v1').select('brief_date,sales:payload->forecast->sales,channels:payload->forecast->channels,day_channels:payload->forecast->channel_daily').eq('owner_id',owner).eq('brief_date',d).maybeSingle();if(r.error)throw r.error;const sales=r.data?.sales,channels=r.data?.channels||r.data?.day_channels?.[d],valid=Number.isSafeInteger(sales)&&sales>=0;const value={owner,date:d,sales:valid?sales:null,channels:valid&&validChannels236(channels,sales)?channels:null};if(epoch===aiEpoch236){gptCache236.set(key,{at:Date.now(),value});while(gptCache236.size>10)gptCache236.delete(gptCache236.keys().next().value)}return value})();gptFlights236.set(key,job);try{return await job}finally{if(gptFlights236.get(key)===job)gptFlights236.delete(key)}}
+  function aiLogo236(p){const logo=root.ksAiBrand236?.(p);if(logo){logo.style.width='19px';logo.style.height='19px';logo.style.flex='none';return logo}return el('span','',p==='gpt'?'GPT':'Gemini')}
   function setAI(value){if(ai?.owner===value?.owner&&ai?.date===value?.date&&Number.isFinite(ai?.sales)&&!Number.isFinite(value?.sales))return;ai=value;if(currentMount?.alive())currentMount.paintAI();}
   async function readSavedAI(db,d){
     if(d!==day(Date.now()))return {sales:null,message:'오늘 날짜의 예측만 조회할 수 있습니다.'};
@@ -188,7 +195,7 @@
     return {sales:Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null,message:Number.isSafeInteger(v)&&v>0&&v<=100000000?'':'저장된 AI 예측 없음 · AI 경영관리에서 분석 실행'};
   }
   function invalidate(){cache.clear();settlementDiscountCache.clear();}
-  function reset(){invalidate();ai=null;currentMount=null;selection='all';groupMode='1';compareMode='prev';scope='';hideTip();}
+  function reset(){invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='prev';scope='';hideTip();}
   function style(){
     if(document.getElementById('ks1491style'))return;
     const s=el('style');s.id='ks1491style';s.textContent=`
@@ -211,6 +218,12 @@
  .ks1494groups{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:3px}.ks170compareLabel{font-size:12px;color:var(--ks-muted,#64748b);line-height:1.4}.ks1491kpi.hero{position:relative;cursor:pointer}.ks170heroHint{font-size:11px;color:#dbeafe;margin-top:8px;display:flex;align-items:center;justify-content:flex-end;gap:5px}.ks170heroHint span{font-size:14px}#app #plStats .ks170heroHit{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;min-height:0!important;border:0!important;border-radius:17px!important;background:transparent!important;box-shadow:none!important;z-index:1!important;cursor:pointer!important}#app #plStats .ks170heroHit:hover{background:#ffffff08!important}#app #plStats .ks170heroHit:focus-visible{outline:2px solid #b8d7ff!important;outline-offset:-4px!important}#app #plStats .hero .ks1491info{position:relative;z-index:2}.ks1494groups select{width:auto!important;min-width:96px!important;font-size:12px!important;padding:5px 8px!important}
 #app #plTables .ks1491hours button{display:block!important;min-width:0!important;min-height:24px!important;width:100%!important;background:transparent!important;color:var(--ks-muted,#64748b)!important;border:0!important;padding:2px 0!important;font-size:10px!important;line-height:1.2!important;box-shadow:none!important}
 @media(max-width:600px){#app #plTables .ks1491hours[data-group="1"] button:nth-child(even){visibility:hidden}#app #plTables .ks1491hours:not([data-group="1"]) button{visibility:visible;font-size:9px!important}}
+
+.ksForecastBrand236{display:inline-flex;align-items:center;justify-content:center}
+#app .ksForecastToggle236{margin-left:auto!important;border:0!important;background:transparent!important;box-shadow:none!important;color:#2563eb!important;font-size:19px!important;padding:2px 6px!important;min-height:32px!important}
+.ksForecastChannelNote236{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ks-muted,#64748b);margin:4px 0 7px}
+.ksForecastChannel236{grid-column:2/-1;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ks-muted,#64748b);line-height:1.25}
+.ksForecastChannel236 b{color:#2563eb;font-weight:650}
 `;document.head.append(s);
     if(!eventsReady){eventsReady=true;document.addEventListener('pointerdown',e=>{if(tipAnchor&&!tipAnchor.contains(e.target))hideTip();});document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip();});root.addEventListener('ks-sales-changed',invalidate);root.addEventListener('ks-settlement-finance-changed',invalidate);document.getElementById('logout')?.addEventListener('click',reset);}
   }
@@ -225,17 +238,23 @@
     const sales=kpi(stats,d===day(Date.now())?'오늘 매출':'매출','수집된 상품매출과 가게배달 배달비, 포장 결제액 기준. 상단 매출 카드를 누르면 페이지 전체의 비교일을 전일 또는 지난주 동요일로 전환합니다. 매출과 주문수는 같은 시각까지 비교합니다. 미수집 주문은 포함하지 않습니다.','hero');
     const heroHit=add(sales,'button','ks170heroHit');heroHit.type='button';
     const heroHint=add(sales,'div','ks170heroHint');heroHint.setAttribute('aria-hidden','true');
-    const forecast=kpi(stats,'AI 예상 매출','AI 경영관리에서 기존에 저장한 오늘 종일 예측입니다. 카드를 누르면 저장된 결과만 조회합니다. 신규 AI 분석은 실행하지 않습니다.','ai');
+    const forecast=kpi(stats,'AI 예상 매출','카드를 누르면 Gemini와 GPT의 저장된 종일 예상매출을 전환합니다. 신규 AI 분석은 실행하지 않습니다.','ai');
+    const forecastLabel=forecast.querySelector('.ks1491label'),brand=el('span','ksForecastBrand236');forecastLabel.prepend(brand);
+    const toggle=add(forecastLabel,'button','ksForecastToggle236','↔');toggle.type='button';
     const forecastBody=add(forecast,'div','');
-    let aiLoading=false,aiNotice='';
+    let aiLoading=false,aiNotice='',mounted236=false,request236=0;
     const canRead=d===day(Date.now())&&!root.__storeReadOnly?.();
-    function paintAI(){if(!alive())return;forecastBody.replaceChildren();const target=ai?.owner===owner&&ai.date===d&&Number.isFinite(ai.sales)&&ai.sales>0?ai.sales:null;const r=add(forecastBody,'div','ks1491metric');add(r,'strong','ks1491value',money(target));const side=add(r,'div','ks1491side');add(side,'small','','달성률');add(side,'strong','',target&&walkKnown?pct(s.gross/target*100):'—');const prog=add(forecastBody,'div','ks1491progress');add(prog,'i').style.width=(target&&walkKnown?Math.min(100,Math.max(0,s.gross/target*100)):0)+'%';
-      if(canRead){const action=add(forecastBody,'button','ks1492aiAction',aiLoading?'조회 중…':target?'예측값 다시 조회':'눌러서 예측값 조회');action.type='button';action.disabled=aiLoading;action.onclick=e=>{e.stopPropagation();refreshAI();};}
-      if(aiNotice)add(forecastBody,'div','ks1491muted',aiNotice);
+    function selectedForecast236(){return canRead?currentForecast236(owner,d,aiProvider236):null}
+    function paintAI(){if(!alive())return;const p=aiProvider236,name=p==='gpt'?'GPT':'Gemini';brand.replaceChildren(aiLogo236(p));brand.title=name;brand.setAttribute('aria-label',name);toggle.setAttribute('aria-label',name+' 선택됨 · 다른 AI로 전환');toggle.title=name+' → '+(p==='gpt'?'Gemini':'GPT');forecastBody.replaceChildren();const saved=selectedForecast236(),target=saved?.sales??null,r=add(forecastBody,'div','ks1491metric');add(r,'strong','ks1491value',money(target));const side=add(r,'div','ks1491side');add(side,'small','','달성률');add(side,'strong','',target>0&&walkKnown?pct(s.gross/target*100):'—');const prog=add(forecastBody,'div','ks1491progress');add(prog,'i').style.width=(target>0&&walkKnown?Math.min(100,Math.max(0,s.gross/target*100)):0)+'%';
+      if(canRead){const action=add(forecastBody,'button','ks1492aiAction',aiLoading?'조회 중…':'저장 예측 다시 조회');action.type='button';action.disabled=aiLoading;action.onclick=e=>{e.stopPropagation();refreshAI(true);};add(forecastBody,'div','ks1491muted',aiNotice||(!saved||saved.sales==null?'저장된 '+name+' 예측 없음 · 카드 클릭으로 전환':!saved.channels?'플랫폼별 예측 미확보':'카드 클릭으로 AI 전환'));}
+      else add(forecastBody,'div','ks1491muted','오늘 저장 예측만 표시');
     }
-    async function refreshAI(){if(!canRead||aiLoading||!alive())return;aiLoading=true;aiNotice='';paintAI();try{const r=await readSavedAI(db,d);if(!alive())return;ai={owner,date:d,sales:r.sales};aiNotice=r.message;}catch(e){if(alive())aiNotice='조회 실패 · 다시 눌러 주세요';}finally{aiLoading=false;paintAI();}}
-    if(canRead){forecast.classList.add('ks1492clickable');forecast.onclick=e=>{if(!e.target.closest('button'))refreshAI();};}
-    currentMount={alive,paintAI};paintAI();
+    function repaint236(){paintAI();if(mounted236&&alive())platforms()}
+    async function refreshAI(force=false){if(!canRead||!alive())return;const p=aiProvider236,seq=++request236;aiLoading=true;aiNotice='';repaint236();try{if(p==='gpt'){await readGpt236(db,owner,d,force)}else{const r=await readSavedAI(db,d);if(!alive()||seq!==request236)return;const channels=geminiChannels236(owner,d,r.sales);ai={owner,date:d,sales:r.sales,channels};aiNotice=r.message;}}catch(e){if(alive()&&seq===request236)aiNotice='조회 실패 · 다시 조회해 주세요';}finally{if(alive()&&seq===request236){aiLoading=false;repaint236()}}}
+    function switch236(){if(!canRead)return;request236++;aiLoading=false;aiNotice='';aiProvider236=aiProvider236==='gemini'?'gpt':'gemini';repaint236();const saved=selectedForecast236();if(!saved||saved.sales==null)void refreshAI(false);else if(aiProvider236==='gpt'){const hit=gptCache236.get(JSON.stringify([owner,d]));if(!hit||Date.now()-hit.at>=300000)void refreshAI(false)}}
+    toggle.disabled=!canRead;toggle.onclick=e=>{e.stopPropagation();switch236()};
+    if(canRead){forecast.classList.add('ks1492clickable');forecast.onclick=e=>{if(!e.target.closest('button'))switch236();};}
+    currentMount={alive,paintAI:repaint236};paintAI();
     const orders=kpi(stats,'주문수','정상 고객 주문과 보상 대상 재조리를 합산합니다. 취소·제외 및 가게 부담·보전불가 재조리는 제외합니다. 선택한 비교일의 같은 시각까지 비교합니다.');
     const aov=kpi(stats,'객단가','배민·쿠팡이츠·요기요·땡겨요·배달특급의 상품매출 ÷ 매출 집계용 주문수(보상 대상 재조리 포함). 포장과 네이버 제외. 선택한 비교일의 하루 전체 평균입니다.');
     const discount=kpi(stats,'매장부담 할인','배민은 실제 정산자료의 상품 할인 + 배달비 할인(부가세 포함)을 우선 사용합니다. 미수집 주문은 영수증 할인과 확인된 배달비 할인, 또는 검증된 1,000원 예상 패턴을 적용합니다. 쿠팡·요기요·땡겨요·배달특급은 기존 영수증 할인 기준이며 지원 주체 미확인 금액이 포함될 수 있습니다. 포장·네이버 제외. 비교일 하루 전체 기준입니다.','discount');
@@ -278,15 +297,15 @@
     function breakdowns(){renderBreakdowns?.(rows.filter(r=>{const t=stamp(r.ordered_at)-start(d);return t>=0&&t<limit;}),timeGroups(groupMode),walkKnown,groupLabel,bindTip,{mode:groupMode,modes:groupModes,onChange:changeGroup});}
     function platforms(){
       platform.replaceChildren();const head=add(platform,'div','ks1491head'),h=add(head,'h3','','판매채널별 매출');info(h,'플랫폼 아이콘 또는 행을 누르면 시간대별 그래프가 해당 채널로 변경됩니다. 다시 누르면 전체 매출로 복귀합니다. 선택한 비교일의 같은 시각까지 누적액을 비교합니다.');
-      const c=selectedComparison(rows,d,hist,limit,'all',compareMode);legend(head,true,c.label,!!c.prior);
+      const c=selectedComparison(rows,d,hist,limit,'all',compareMode);legend(head,true,c.label,!!c.prior);const saved=selectedForecast236(),aiName=aiProvider236==='gpt'?'GPT':'Gemini',forecastLegend=add(platform,'div','ksForecastChannelNote236');forecastLegend.append(aiLogo236(aiProvider236),document.createTextNode(' 종일 예상매출 · '+(saved?.channels?'실적 대비 달성률': '플랫폼 예측 미확보')));
       const list=add(platform,'div','ks1491channels'),data=CHANNELS.map(ch=>({ch,...selectedComparison(rows,d,hist,limit,ch[0],compareMode)}));
       const max=Math.max(1,...data.flatMap(x=>[x.current.gross,x.prior?.gross||0]));
-      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n'+c.label+' ('+c.date.slice(5).replace('-','/')+') '+money(x.prior?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
+      for(const x of data){const [k,name,icon,color]=x.ch,b=add(list,'button','ks1491channel');b.type='button';b.dataset.channel=k;b.setAttribute('aria-pressed',String(selection===k));b.setAttribute('aria-label',name+' 시간대별 매출 표시');const ic=add(b,'span','ks1491icon',icon);ic.style.background=color;if(LOGOS[k]&&!logoFailed.has(k)){const img=add(ic,'img','ks1492logo');img.alt='';img.referrerPolicy='no-referrer';img.decoding='async';img.loading='lazy';img.onerror=()=>{logoFailed.add(k);img.remove();};img.src=LOGOS[k];}add(b,'span','',name);const track=add(b,'span','ks1491track');add(track,'i','real').style.width=100*x.current.gross/max+'%';if(x.prior){const m=add(track,'i','mark');m.style.left='calc('+100*x.prior.gross/max+'% - 1px)';}const side=add(b,'span','ks1491side');add(side,'strong','',k==='walkin'&&!walkKnown?'—':money(x.current.gross));change(side,x.current.gross,k==='walkin'&&!walkKnown?null:x.prior?.gross);const target=saved?.channels?.[k==='special'?'delivery_special':k],known=k!=='walkin'||walkKnown;const sub=add(b,'span','ksForecastChannel236');sub.append(el('span','','예상 '+money(target)),el('b','',Number.isFinite(target)&&target>0&&known?pct(x.current.gross/target*100):target===0&&known&&x.current.gross>0?'예상 초과':'—'));b.onclick=ev=>{selection=selection===k?'all':k;hourly();platforms();hideTip();if(ev.detail===0)platform.querySelector('[data-channel="'+k+'"]')?.focus();if(matchMedia('(max-width:600px)').matches)hour.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});};b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')tooltip(b,name+'\n오늘 '+money(k==='walkin'&&!walkKnown?null:x.current.gross)+'\n'+c.label+' ('+c.date.slice(5).replace('-','/')+') '+money(x.prior?.gross),ev);});b.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'&&tipAnchor===b)tipPosition(b,ev);});b.addEventListener('pointerleave',hideTip);}
       const footer=add(platform,'div','ks1491head');const all=add(footer,'button','secondary','전체 보기');all.type='button';all.onclick=()=>{selection='all';hourly();platforms();};
       if(walkKnown){const p=walkRows.filter(r=>r.state==='active'&&r.source==='pos'),k=walkRows.filter(r=>r.state==='active'&&r.source==='kiosk');add(platform,'p','ks1491muted','포스 '+p.length+'건 · '+money(p.reduce((v,r)=>v+amount(r.sale),0))+' / 키오스크 '+k.length+'건 · '+money(k.reduce((v,r)=>v+amount(r.sale),0))+' / 전화배달 '+walkRows.filter(r=>r.state==='active'&&r.source==='phone').length+'건 · '+money(walkRows.filter(r=>r.state==='active'&&r.source==='phone').reduce((v,r)=>v+amount(r.sale),0)));}else add(platform,'p','ks1491muted','포장 수집 자료 조회 불가');
     }
     heroHit.onclick=()=>{compareMode=compareMode==='week'?'prev':'week';hideTip();paintComparison();hourly();platforms();};
-    paintComparison();hourly();platforms();old.replaceWith(grid);breakdowns();
+    paintComparison();hourly();platforms();old.replaceWith(grid);mounted236=true;breakdowns();if(canRead&&aiProvider236==='gpt'){const hit=gptCache236.get(JSON.stringify([owner,d]));if(!hit||Date.now()-hit.at>=300000)void refreshAI(false);}
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
   }
   async function prepare({db,owner,d,delivery}){
