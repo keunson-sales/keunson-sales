@@ -134,7 +134,12 @@ const style=node('style');style.textContent=`
 #app #aiView .ksBriefFocusTag237[data-kind="change"]{color:#1d4ed8;background:#e9f1ff}
 #app #aiView .ksBriefFocusText237{font-size:12px!important;font-weight:450;line-height:1.5;margin:4px 0 0!important;color:var(--ks-muted,#475569)!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 #app #aiView .ksBriefFocusArrow237{color:#3182f6;font-size:20px;flex:none}
-#app #aiView .ksBriefWorkspace237{display:block!important}
+#app #aiView .ksBriefWorkspace237{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:14px!important;align-items:start!important}
+#app #aiView .ksBriefStrategy238,#app #aiView .ksBriefChannels238{min-width:0}
+#app #aiView .ksBriefStrategy238>.aiHero44{margin:0 0 10px!important}
+#app #aiView .ksBriefChannels238{display:block!important}
+#app #aiView .ksBriefChannels238>.panel{margin:0!important}
+@media(max-width:999px){#app #aiView .ksBriefWorkspace237{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}#app #aiView .ksBriefChannels238{grid-row:1}#app #aiView .ksBriefStrategy238{grid-row:2}}
 #app #aiView .ksBriefWorkspace237 .aiHero44{min-height:0!important}
 #app #aiView .ksBriefOptional237{padding:10px 12px!important;margin:0 0 8px!important}
 #app #aiView .ksBriefOptional237>summary{font-size:13px;cursor:pointer;font-weight:650}
@@ -234,7 +239,7 @@ function renderGptCommon(p,d){
  const todayBox=node('div',null,'forecast-today40');if(Number.isFinite(v)){todayBox.append(node('b','당일 예측 고정 · '+money(v)));if(Array.isArray(f.range)&&f.range.length===2&&f.range.every(Number.isFinite))todayBox.append(node('p','전망 범위 '+money(f.range[0])+' ~ '+money(f.range[1]),'hint'));if(f.short_summary)todayBox.append(node('p',f.short_summary,'ksBriefText230'));detail.append(todayBox)}
  if(f.summary||f.month_summary){const more=node('button','예측 근거 보기 ›','ksBriefOpen236');more.type='button';more.onclick=()=>openBrief236('예측 근거',host=>{appendValue236(host,'일별 예측',f.summary);appendValue236(host,'월간 예측',f.month_summary)});detail.append(more)}
  const cols=node('div',null,'aiCols44'),cp=node('section',null,'panel'),head=node('div',null,'ksChannelHead1498'),toolbar=node('div');toolbar.id='ksGptChannelModes231';toolbar.setAttribute('role','group');head.append(node('h2','플랫폼별 예상매출 달성 현황'),toolbar);cp.append(head);
- const host=node('div');host.id='ksGptChannels231';cp.append(host);cols.append(cp);const workspace=node('div',null,'ksAIWorkspace48 ksBriefWorkspace237');const channelFold=node('details',null,'panel ksBriefOptional237');channelFold.append(node('summary','플랫폼별 예상매출 달성 현황 보기'),cols);workspace.append(hero);cards.after(workspace);content.append(channelFold);
+ const host=node('div');host.id='ksGptChannels231';cp.append(host);cols.append(cp);const workspace=node('div',null,'ksAIWorkspace48 ksBriefWorkspace237');const strategy=node('div',null,'ksBriefStrategy238');strategy.append(hero);cols.classList.add('ksBriefChannels238');workspace.append(strategy,cols);cards.after(workspace);
  for(const [mode,label] of [['yesterday','어제'],['today','오늘'],['week','이번 주']]){const b=node('button',label);b.type='button';b.dataset.mode=mode;b.onclick=()=>{gptMode=mode;drawGptChannels(host,toolbar,p,d)};toolbar.append(b)}
  drawGptChannels(host,toolbar,p,d);
 }
@@ -342,7 +347,7 @@ function display(){
  content.replaceChildren();const d=date(),row=latestRows.find(r=>r.brief_date===d),p=row?.payload||{};
  if(row)status.textContent='최종 갱신 '+new Date(row.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' · GPT 채팅 분석 결과 · 자동 실행 없음';
  renderGptCommon(p,d);
- if(row){const focus=compactFocus237(p);content.prepend(focus)}
+ if(row){const focus=compactFocus237(p),strategy=content.querySelector('.ksBriefStrategy238');if(strategy)strategy.append(focus);else content.append(focus)}
  const more=node('button','전체 분석 보기 ›','ksBriefAll237');more.type='button';more.onclick=()=>openBrief236('전체 경영 분석',host=>fullAnalysis237(p,d,host));content.append(more);
 }
 async function load(force=false){
