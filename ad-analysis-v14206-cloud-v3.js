@@ -253,13 +253,16 @@ function cloudHours263(records,date,orders,available){
  if(available)for(const o of orders){const h=Math.floor((o.t-base)/hour);if(h>=0&&h<24&&Number.isSafeInteger(o.gross)&&o.gross>=0){bins[h].sales+=o.gross;bins[h].orders++;}}
  return bins.map(b=>({...b,coverage:Math.min(hour,b.coverage),complete:b.coverage>=hour-1&&!b.correction,spend:b.coverage>0?b.spend:null}));
 }
-function renderCloudHours263(parent,bins,date,verified){
- const block=append(parent,'section',null,'ka149card');block.style.padding='12px';block.style.margin='12px 0';append(block,'h3','시간별 광고비 · 배민 매출 효율');append(block,'p',date+' · 실주문 상품매출(배달비·재조리 제외) · 광고비 VAT 별도 / 포함 환산','ka149note');
- const legend=append(block,'div',null,'ka149controls');for(const [t,c] of [['● 배민 매출','#2563eb'],['● 광고비(VAT 별도)','#0b9e98'],['▧ 일부 확인 / 미확인','#64748b']]){const v=append(legend,'small',t);v.style.color=c;}
+function renderCloudHours263(parent,bins,date,verified,daily){
+ const vat=v=>v==null?null:Number(v)*1.1;
+ bins=bins.map(b=>({...b,spend:vat(b.spend)}));
+ const block=append(parent,'section',null,'ka149card');block.style.padding='12px';block.style.margin='12px 0';append(block,'h3','시간별 광고비 · 배민 매출 효율');append(block,'p',date+' · 전체 배민 실주문 상품매출(배달비·재조리 제외) · 광고비 VAT 포함','ka149note');
+ const legend=append(block,'div',null,'ka149controls');for(const [t,c] of [['● 배민 전체매출','#2563eb'],['● 광고매출 (시간별 미수집)','#7c3aed'],['● 광고비(VAT 포함)','#0b9e98'],['▧ 일부 확인 / 미확인','#64748b']]){const v=append(legend,'small',t);v.style.color=c;}
  const summary=append(block,'div',null,'ka149grid'),cells=[];
- for(const label of ['선택 시간','상품매출','광고비 (VAT 별도)','광고비 (VAT 포함 환산)','주문건수','매출 대비 광고비 (VAT 포함)','광고비 대비 전체매출','전체 주문당 광고비']){const cell=append(summary,'div',null,'ka149metric');append(cell,'small',label);const val=append(cell,'strong','—');val.style.fontSize='clamp(13px,2.2vw,20px)';cells.push(val);}
+ for(const label of ['선택 시간','배민 전체 상품매출','광고매출','광고비 (VAT 포함)','전체 주문건수','전체매출 대비 광고비','광고 ROAS','광고비 대비 전체매출','전체 주문당 광고비']){const cell=append(summary,'div',null,'ka149metric');append(cell,'small',label);const val=append(cell,'strong','—');val.style.fontSize='clamp(13px,2.2vw,20px)';cells.push(val);}
  const note=append(block,'p',null,'ka149note');note.setAttribute('aria-live','polite');
  const fmt=v=>v==null?'—':Math.round(v).toLocaleString('ko-KR'),money=v=>v==null?'—':fmt(v)+'원',hour=h=>String(h).padStart(2,'0')+':00';
+ const dailyNote=append(block,'p',daily&&known(daily,'ad_sales')?'일별 광고매출 (시간별 배분 불가): '+money(num(daily.ad_sales))+(known(daily,'ad_orders')?' · 광고주문 '+fmt(num(daily.ad_orders))+'건':''):'일별 광고매출도 미등록 상태입니다.','ka149note');
  const plot=append(block,'div');const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 266');svg.setAttribute('width','100%');svg.setAttribute('role','group');svg.setAttribute('aria-label','시간별 배민 매출 및 광고비. 방향키 또는 드래그로 시간 선택');svg.setAttribute('tabindex','0');svg.style.touchAction='pan-y';svg.style.userSelect='none';plot.append(svg);
  const add=(tag,attrs,txt)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(txt!=null)e.textContent=txt;svg.append(e);return e};
  const left=56,right=704,step=(right-left)/24,top=15,mid=113,adTop=137,bottom=235,maxSale=Math.max(1,...bins.map(b=>b.sales||0)),maxAd=Math.max(1,...bins.map(b=>b.spend||0));
@@ -270,12 +273,12 @@ function renderCloudHours263(parent,bins,date,verified){
  const cursor=add('rect',{x:left,y:top,width:step,height:bottom-top,fill:'none',stroke:'#64748b','stroke-width':1,visibility:'hidden','pointer-events':'none'}),hover=append(block,'p',null,'ka149note');hover.style.minHeight='2.7em';hover.style.fontSize='13px';
  const tools=append(block,'div',null,'ka149controls'),reset=append(tools,'button','전체 시간','ka150legend');reset.type='button';append(tools,'small','그래프 드래그 / 터치 · 선택 해제는 전체 시간');
  let range=null,drag=null,focus=0;
- function refresh(){const [a,z]=range||[0,23],rs=bins.slice(a,z+1),known=rs.filter(b=>b.spend!=null),matched=rs.filter(b=>b.complete&&b.sales!=null),sum=(xs,k)=>xs.length?xs.reduce((s,b)=>s+b[k],0):null,sp=sum(known,'spend'),sales=sum(rs.filter(b=>b.sales!=null),'sales'),ord=sum(rs.filter(b=>b.orders!=null),'orders'),ms=sum(matched,'sales'),mc=sum(matched,'spend'),mo=sum(matched,'orders'),inc=mc==null?null:mc*1.1;
+ function refresh(){const [a,z]=range||[0,23],rs=bins.slice(a,z+1),known=rs.filter(b=>b.spend!=null),matched=rs.filter(b=>b.complete&&b.sales!=null),sum=(xs,k)=>xs.length?xs.reduce((s,b)=>s+b[k],0):null,sp=sum(known,'spend'),sales=sum(rs.filter(b=>b.sales!=null),'sales'),ord=sum(rs.filter(b=>b.orders!=null),'orders'),ms=sum(matched,'sales'),mc=sum(matched,'spend'),mo=sum(matched,'orders'),inc=mc;
  const pct=(n,d)=>n!=null&&d>0?(n/d*100).toLocaleString('ko-KR',{maximumFractionDigits:1})+'%':'—';
- [hour(a)+'~'+hour(z+1),money(sales),money(sp),money(sp==null?null:sp*1.1),ord==null?'—':fmt(ord)+'건',pct(inc,ms),pct(ms,inc),mo>0&&inc!=null?money(inc/mo):'—'].forEach((v,i)=>cells[i].textContent=v);
+ [hour(a)+'~'+hour(z+1),money(sales),'미수집',money(sp),ord==null?'—':fmt(ord)+'건',pct(inc,ms),'미수집',pct(ms,inc),mo>0&&inc!=null?money(inc/mo):'—'].forEach((v,i)=>cells[i].textContent=v);
  selection.setAttribute('x',left+a*step);selection.setAttribute('width',range?(z-a+1)*step:0);
  note.textContent='광고비 확인 '+known.length+'/'+rs.length+'시간 · 효율 산정 '+matched.length+'/'+rs.length+'시간 (완전 확인 시간의 매출·광고비만 사용'+(matched.length!==rs.length?' · 해당 시간 매출 '+money(ms)+' / 비용 '+money(inc):'')+')'+(rs.some(b=>b.estimated)?' · 경계 시간 안분 추정':'')+(rs.some(b=>b.inferred>0)?' · 누적액 일치 구간의 순증감 0 포함':'')+(rs.some(b=>b.correction)?' · 정정 구간 제외':'')+(verified?'':' · 주문 상세 잠정 자료 또는 미확인');}
- function show(i){const b=bins[i];cursor.setAttribute('x',left+i*step);cursor.setAttribute('visibility','visible');hover.textContent=hour(i)+'~'+hour(i+1)+' · 매출 '+money(b.sales)+' · 광고비 '+money(b.spend)+' · 주문 '+(b.orders==null?'—':fmt(b.orders)+'건')+' · 광고비 확인 '+Math.round(b.coverage/60000)+'분'+(b.estimated?' · 안분 추정':'')+(b.correction?' · 정정 제외':'');}
+ function show(i){const b=bins[i];cursor.setAttribute('x',left+i*step);cursor.setAttribute('visibility','visible');hover.textContent=hour(i)+'~'+hour(i+1)+' · 전체매출 '+money(b.sales)+' · 광고매출 미수집 · 광고비(VAT 포함) '+money(b.spend)+' · 주문 '+(b.orders==null?'—':fmt(b.orders)+'건')+' · 광고비 확인 '+Math.round(b.coverage/60000)+'분'+(b.estimated?' · 안분 추정':'')+(b.correction?' · 정정 제외':'');}
  function at(ev){const rect=svg.getBoundingClientRect();return Math.max(0,Math.min(23,Math.floor(((ev.clientX-rect.left)*720/rect.width-left)/step)));}
  function choose(a,b){range=[Math.min(a,b),Math.max(a,b)];refresh();}
  svg.addEventListener('pointerdown',ev=>{if(!ev.isPrimary||ev.button!==0)return;const i=at(ev);drag={id:ev.pointerId,a:i,x:ev.clientX,y:ev.clientY,started:ev.pointerType!=='touch',old:range};try{svg.setPointerCapture(ev.pointerId)}catch{}if(drag.started){choose(i,i);ev.preventDefault();}show(i);});
@@ -284,12 +287,12 @@ function renderCloudHours263(parent,bins,date,verified){
  svg.addEventListener('pointercancel',ev=>{if(drag?.id===ev.pointerId){range=drag.old;drag=null;refresh();}});svg.addEventListener('pointerleave',()=>{if(!drag)cursor.setAttribute('visibility','hidden');});
  svg.addEventListener('keydown',ev=>{if(ev.key==='Escape'){range=null;refresh();return;}if(!['ArrowLeft','ArrowRight'].includes(ev.key))return;ev.preventDefault();const old=focus;focus=Math.max(0,Math.min(23,focus+(ev.key==='ArrowRight'?1:-1)));choose(ev.shiftKey?(range?.[0]??old):focus,focus);show(focus);});
  reset.onclick=()=>{range=null;refresh();cursor.setAttribute('visibility','hidden');hover.textContent='';};refresh();
- append(block,'p','광고 전환 매출이 아닌 해당 시간 전체 배민 실주문 매출과의 비교입니다. 광고비는 월 누적 차액을 관측 구간에 배분한 추정치이며, 시간 경계는 경과 시간 비율로 안분합니다. 미확인 구간은 0원 처리하지 않습니다.','ka149note');
+ append(block,'p','시간별 광고매출은 현재 수집되지 않아 광고 ROAS는 표시하지 않습니다. 전체매출 대비 광고비는 별도 지표입니다. 광고비는 VAT 포함으로 환산하며, 시간 경계는 경과 시간 비율로 안분합니다. 미확인 구간은 0원 처리하지 않습니다.','ka149note');
 }
 function renderCloudAd260(m){
  const d=cloudObservationDate261(m);
  const panel=section('클라우드 광고비 · 시간별 효율');
- append(panel,'p','배민 우리가게클릭 · '+d+' (선택 종료일, 당일 포함) · VAT 별도 · 기존 마감 실적과 별도','ka149note');
+ append(panel,'p','배민 우리가게클릭 · '+d+' (선택 종료일, 당일 포함) · 광고비 VAT 포함 · 기존 마감 실적과 별도','ka149note');
  const ctl=append(panel,'div',null,'ka149controls'),btn=append(ctl,'button','시간별 효율 · 수집 기록 조회','ka150legend');
  btn.type='button';
  const statusHost=append(panel,'div');
@@ -297,7 +300,8 @@ function renderCloudAd260(m){
  const output=append(panel,'div');
  append(output,'p','조회 버튼을 누르면 선택 종료일의 관측 기록을 확인합니다. 당일도 조회할 수 있습니다. 변동 없는 수집은 로컬에만 기록될 수 있습니다.','ka149note');
  const fmt=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
- const won=v=>v===null||v===undefined?'—':Number(v).toLocaleString('ko-KR')+'원';
+ const won=v=>v===null||v===undefined?'—':Math.round(Number(v)).toLocaleString('ko-KR')+'원';
+ const spendWon=v=>v==null?'—':won(Number(v)*1.1);
  btn.onclick=async()=>{
   if(btn.disabled)return;
   btn.disabled=true;output.replaceChildren(el('p','조회 중…','ka149note'));statusHost.replaceChildren(el('p','서버 상태 조회 중…','ka149note'));
@@ -320,27 +324,27 @@ function renderCloudAd260(m){
    if(!panel.isConnected)return;
    const verified=bidSalesByDay({...m,bidOrders:bids},m.rows).has(d),available=!!bids?.coveredDates?.includes(d);
    output.replaceChildren();
-   renderCloudHours263(output,cloudHours263(observations,d,bids?.orders||[],available),d,verified);
+   renderCloudHours263(output,cloudHours263(observations,d,bids?.orders||[],available),d,verified,m.rows.find(r=>r.channel==='baemin'&&r.sale_date===d));
    if(!data.length){append(output,'p','해당 날짜에 전송된 기록 없음 · 광고비 0원 또는 수집 성공을 뜻하지 않습니다.','ka149note');return}
    if(data.length>300){append(output,'p','조회 한도 초과 · 합계 계산 보류','ka149note');return}
    const last=data[0],same=data.filter(x=>x.interval_start&&Date.parse(x.interval_start)>=Date.parse(start)&&x.delta_spend!=null),cross=data.filter(x=>x.interval_start&&Date.parse(x.interval_start)<Date.parse(start)&&x.delta_spend!=null);
    const sumDelta=rs=>rs.length?rs.reduce((s,r)=>s+Number(r.delta_spend),0):null;
    const grid=append(output,'div',null,'ka149grid');
-   for(const [label,value] of [['월 누적 사용금액',won(last.cumulative_spend)],['CPC 입찰가',won(last.cpc)],['월 예산',won(last.budget)],['당일 관측 구간 순증감',won(sumDelta(same))]]){
+   for(const [label,value] of [['월 누적 광고비 (VAT 포함)',spendWon(last.cumulative_spend)],['CPC 입찰가 (설정값)',won(last.cpc)],['월 예산 (설정값)',won(last.budget)],['당일 관측 광고비 증감 (VAT 포함)',spendWon(sumDelta(same))]]){
     const cell=append(grid,'div',null,'ka149metric');append(cell,'small',label);append(cell,'strong',value);
    }
    append(output,'p','DB에 등록된 마지막 관측 '+fmt(last.observed_at)+' · '+data.length+'건 (실제 전송 시각·최근 로컬 수집 시각과 다를 수 있음)','ka149note');
-   if(cross.length)append(output,'p','자정을 넘긴 관측 구간 순증감 '+won(sumDelta(cross))+' · 당일 합계 제외','ka149note');
-   const details=append(output,'details');append(details,'summary','10분 관측 원본 기록 보기');
+   if(cross.length)append(output,'p','자정을 넘긴 관측 구간 순증감 '+spendWon(sumDelta(cross))+' · 당일 합계 제외','ka149note');
+   const details=append(output,'details');append(details,'summary','10분 관측 기록 보기 (광고비 VAT 포함 환산)');
    const pos=same.filter(x=>x.delta_spend>0);
    if(pos.length){
     const graph=append(details,'div',null,'ka149card');graph.style.padding='10px';append(graph,'h3','관측 구간별 추가 광고비');
     const max=Math.max(...pos.map(x=>Number(x.delta_spend)));
     for(const x of pos.slice().reverse()){
-     const line=append(graph,'div',null,'ka150barrow');append(line,'small',fmt(x.interval_start).split(' ').slice(-1)[0]+' ~ '+fmt(x.observed_at).split(' ').slice(-1)[0]);const track=append(line,'div',null,'ka150track');const fill=append(track,'i');fill.style.background='#0b9e98';fill.style.width=(100*Number(x.delta_spend)/max)+'%';append(line,'span',won(x.delta_spend));
+     const line=append(graph,'div',null,'ka150barrow');append(line,'small',fmt(x.interval_start).split(' ').slice(-1)[0]+' ~ '+fmt(x.observed_at).split(' ').slice(-1)[0]);const track=append(line,'div',null,'ka150track');const fill=append(track,'i');fill.style.background='#0b9e98';fill.style.width=(100*Number(x.delta_spend)/max)+'%';append(line,'span',spendWon(x.delta_spend));
     }
    }
-   table(details,['관측 시작','관측 종료','월 누적액','증감','CPC','구분'],data.map(x=>[x.interval_start?fmt(x.interval_start):'—',fmt(x.observed_at),won(x.cumulative_spend),won(x.delta_spend),won(x.cpc),({baseline:'기준값',increase:'증가',correction:'조정',unchanged:'설정변경'})[x.kind]||x.kind]),false);
+   table(details,['관측 시작','관측 종료','월 누적액(VAT 포함)','증감(VAT 포함)','CPC 설정값','구분'],data.map(x=>[x.interval_start?fmt(x.interval_start):'—',fmt(x.observed_at),spendWon(x.cumulative_spend),spendWon(x.delta_spend),won(x.cpc),({baseline:'기준값',increase:'증가',correction:'조정',unchanged:'설정변경'})[x.kind]||x.kind]),false);
    append(output,'p','최초 기준값은 당일 광고비가 아닙니다. 증감액은 관측 구간 기준이며 실제 클릭 시각이 아닙니다. 기존 일별 광고비·손익에는 합산하지 않습니다.','ka149note');
   }catch{if(panel.isConnected){output.replaceChildren(el('p','관측 기록 조회 실패 · 로그인 권한 또는 연결 상태를 확인하세요.','ka149note'));if(statusHost.textContent==='서버 상태 조회 중…')renderCloudCollectionStatus262(statusHost,[],true,fmt)}}
   finally{btn.disabled=false}
