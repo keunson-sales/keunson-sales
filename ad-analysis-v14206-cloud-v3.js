@@ -213,7 +213,7 @@ function timeline204(sec,m,rows,history){
 function cloudObservationDate261(m){const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d;const today=valid(m.today)?m.today:new Date(Date.now()+9*3600000).toISOString().slice(0,10);const selected=valid(m.selectedTo)?m.selectedTo:today;return selected>today?today:selected;}
 function cloudCollectionState262(row,now){
  if(!row)return ['상태 미연동','#64748b'];
- const t=Date.parse(row.reported_at),age=now-t,limit=row.task==='settlement'?26*3600000:25*60000;
+ const t=Date.parse(row.reported_at),age=now-t,limit=row.state==='not_configured'||row.task==='settlement'?26*3600000:25*60000;
  if(!Number.isFinite(t)||age< -120000||age>limit)return ['상태 갱신 지연','#b45309'];
  const label={ok:'정상 보고',running:'수집 중',paused:'일시 중지',error:'오류',restricted:'접근 제한',not_configured:'미설정'}[row.state]||'확인 필요';
  if(row.state==='ok'&&(!row.last_observed_at||!Number.isFinite(Date.parse(row.last_observed_at))||now-Date.parse(row.last_observed_at)>limit||Date.parse(row.last_observed_at)>now+120000))return ['정상 관측 확인 필요','#b45309'];
@@ -226,18 +226,18 @@ function renderCloudCollectionStatus262(host,rows,failed,fmt){
  const lookup=new Map(rows.map(r=>[r.platform+'|'+r.task,r]));
  const grid=append(host,'div',null,'ka149grid'),now=Date.now(),dt=t=>t&&Number.isFinite(Date.parse(t))?fmt(t):'미확인';
  for(const [platform,name] of [['baemin','배민'],['coupang','쿠팡이츠'],['yogiyo','요기요']]){
-  for(const [task,label] of [['ads','광고'],['settlement','주문 정산']]){
+  for(const [task,label] of [['ads','광고'],['settlement','주문 정산'],['reviews','리뷰']]){
    const r=lookup.get(platform+'|'+task),[state,color]=cloudCollectionState262(r,now);
    const c=append(grid,'div',null,'ka149metric');append(c,'small',name+' '+label);
    const st=append(c,'strong',state);st.style.color=color;st.style.fontSize='15px';
    append(c,'small','정상 관측 '+dt(r?.last_observed_at));
-   append(c,'small','정상 전송 '+dt(r?.last_uploaded_at));
+   append(c,'small','전송 확인 자료 '+dt(r?.last_uploaded_at));
    append(c,'small','다음 실행 '+dt(r?.next_run_at));
-   if(r)append(c,'small','상태 보고 '+dt(r.reported_at));
+   if(r)append(c,'small','상태 보고 '+dt(r.reported_at)+(Number.isSafeInteger(r.collector_generation)?' · Gen '+r.collector_generation:''));
    if(r?.error_code)append(c,'small','오류 코드 '+r.error_code);
   }
  }
- append(host,'p','상태 미연동은 서버 중단이나 미설정을 뜻하지 않습니다. 배민 광고 기본 계획은 10분 간격이며 실제 다음 실행은 서버 보고가 있어야 표시합니다.','ka149note');
+ append(host,'p','미설정은 수집 기능 미활성화, 상태 미연동은 보고 없음입니다. 상태 보고는 광고·리뷰 15분, 정산·미설정 12시간 기본 및 상태 변경 시 갱신합니다. 전송 확인 자료는 확인된 관측 시각이며 실제 전송 시각과 다를 수 있습니다.','ka149note');
 }
 function cloudHours263(records,date,orders,available){
  const base=Date.parse(date+'T00:00:00+09:00'),hour=3600000,bins=Array.from({length:24},(_,h)=>({h,spend:0,coverage:0,inferred:0,estimated:false,correction:false,sales:available?0:null,orders:available?0:null}));
@@ -296,7 +296,7 @@ function renderCloudAd260(m){
  const ctl=append(panel,'div',null,'ka149controls'),btn=append(ctl,'button','시간별 효율 · 수집 기록 조회','ka150legend');
  btn.type='button';
  const statusHost=append(panel,'div');
- append(statusHost,'p','수집 기록 조회를 누르면 광고·주문 정산 서버 상태도 함께 확인합니다.','ka149note');
+ append(statusHost,'p','수집 기록 조회를 누르면 광고·주문 정산·리뷰 서버 상태도 함께 확인합니다.','ka149note');
  const output=append(panel,'div');
  append(output,'p','조회 버튼을 누르면 선택 종료일의 관측 기록을 확인합니다. 당일도 조회할 수 있습니다. 변동 없는 수집은 로컬에만 기록될 수 있습니다.','ka149note');
  const fmt=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
@@ -310,7 +310,7 @@ function renderCloudAd260(m){
    if(!db)throw Error('db');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('date');
    try{
-    const st=await db.from('ks_cloud_collection_status_v1').select('platform,task,reported_at,last_observed_at,last_uploaded_at,next_run_at,state,error_code').limit(6);
+    const st=await db.from('ks_cloud_collection_status_v1').select('platform,task,reported_at,last_observed_at,last_uploaded_at,next_run_at,state,error_code,collector_generation').limit(9);
     if(!panel.isConnected)return;
     renderCloudCollectionStatus262(statusHost,Array.isArray(st.data)?st.data:[],!!st.error||!Array.isArray(st.data),fmt);
    }catch{if(panel.isConnected)renderCloudCollectionStatus262(statusHost,[],true,fmt)}
