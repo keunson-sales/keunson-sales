@@ -30,14 +30,15 @@ const storageKey=()=>id+':manual:'+owner;
 const validTask=t=>Object.prototype.hasOwnProperty.call(labels,t);
 function persist(){try{if(active)sessionStorage.setItem(storageKey(),JSON.stringify(active));else sessionStorage.removeItem(storageKey())}catch{}}
 function restore(){try{const a=JSON.parse(sessionStorage.getItem(storageKey())||'null');return a&&validTask(a.task)&&typeof a.id==='string'&&/^[a-f0-9-]{36}$/i.test(a.id)?a:null}catch{return null}}
-const accessCodes=new Set(['AUTH_OR_ACCESS_CHECK','ACCESS_REVIEW_REQUIRED','BAEMIN_ACCESS_REVIEW_REQUIRED','ACCESS_RESTRICTION_CONFIRMED','HTTP_401','HTTP_403','HTTP_429','PORTAL_UNAVAILABLE','UNEXPECTED_DESTINATION']);
+const accessCodes=new Set(['AUTH_OR_ACCESS_CHECK','ACCESS_REVIEW_REQUIRED','BAEMIN_ACCESS_REVIEW_REQUIRED','ACCESS_RESTRICTION_CONFIRMED','HTTP_401','HTTP_403','HTTP_429','UNEXPECTED_DESTINATION']);
 function classify(r,task){
  if(r?.state==='running'&&Date.now()-Date.parse(r.last_attempt_at)<25*60000)return ['orange','수집 중'];
  if(active?.task===task){if(active.state==='claimed'||r?.queue_state==='claimed')return ['orange','서버 실행 확인 중'];return ['gray','서버 실행 대기 중'];}
  if(r?.queue_state==='claimed')return ['orange','서버 실행 확인 중'];
  if(r?.queue_state==='pending')return ['gray','서버 실행 대기 중'];
  if(!r)return ['gray',healthError?'상태 조회 실패':'미확인'];
- if(r.state==='restricted'||accessCodes.has(r.error_code))return ['orange','접근 오류 · 중단'];
+ if(['PORTAL_UNAVAILABLE','PORTAL_COOLDOWN'].includes(r.error_code))return ['orange','최근 서비스 오류'];
+ if(r.state==='restricted'||accessCodes.has(r.error_code))return ['orange','배민 접근 제한·로그인 확인 필요'];
  if(r.state==='error')return [Number(r.consecutive_failures)>=5?'red':'orange','최근 수집 오류'];
  if(r.last_success_at||r.last_observed_at)return ['green','최근 수집 기록 있음'];
  if(r.collector_generation<17)return ['gray','서버 업데이트 필요'];
@@ -69,7 +70,10 @@ function resultText(d,task){
  if(d.state==='expired')return '서버가 요청을 받지 못해 만료되었습니다. 실행 완료가 아닙니다.';
  if(d.state==='unknown')return '서버 실행 결과를 확인하지 못했습니다. 최근 저장 및 누락 여부를 확인해 주세요.';
  if(d.state==='pending'||d.state==='claimed')return (d.state==='pending'?'서버 요청 등록 · 실행 대기 중 (수집 시작 전)':'서버 요청 수신 · 실제 수집 시작 여부 확인 중')+(Number.isFinite(d.remaining_orders)?' · 미수집 '+d.remaining_orders+'건':'');
- if(accessCodes.has(code))return '접근 확인 오류로 중단했습니다. 배민 접근 제한 또는 기존 보호 상태를 확인해야 합니다. ('+code+')';
+ if(code==='PORTAL_UNAVAILABLE')return '배민 서비스 화면을 확인하지 못했습니다. 일시 오류로 기록했으며 자동 재시도하지 않습니다.';
+ if(code==='PORTAL_COOLDOWN')return '최근 서비스 오류 발생 후 10분 이내입니다. 이후 데이터 수집 버튼으로 다시 요청할 수 있습니다.';
+ if(code==='COOLDOWN')return '최근 수집 요청 이후 5분 이내입니다. 자동 재시도하지 않습니다.';
+ if(accessCodes.has(code))return '배민 접근 제한 또는 로그인 확인 필요 · 이번 수집 중단. 허용된 접근 복구 확인 후 다시 요청해 주세요. ('+code+')';
  const changed=Number.isFinite(d.changed)?' · 저장 '+d.changed+'건':'';
  const remaining=Number.isFinite(d.remaining_orders)?' · 남은 '+d.remaining_orders+'건'+(Number.isFinite(d.remaining_days)?' / '+d.remaining_days+'일':''):'';
  if(code==='SETTLEMENT_BACKLOG_REMAINS'||code==='SETTLEMENT_PARTIAL')return '일부 수집'+changed+remaining+'\n잔여 자료는 확인 후 다시 데이터 수집을 눌러 주세요.';
