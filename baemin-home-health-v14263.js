@@ -32,9 +32,10 @@ function persist(){try{if(active)sessionStorage.setItem(storageKey(),JSON.string
 function restore(){try{const a=JSON.parse(sessionStorage.getItem(storageKey())||'null');return a&&validTask(a.task)&&typeof a.id==='string'&&/^[a-f0-9-]{36}$/i.test(a.id)?a:null}catch{return null}}
 const accessCodes=new Set(['AUTH_OR_ACCESS_CHECK','ACCESS_REVIEW_REQUIRED','BAEMIN_ACCESS_REVIEW_REQUIRED','ACCESS_RESTRICTION_CONFIRMED','HTTP_401','HTTP_403','HTTP_429','PORTAL_UNAVAILABLE','UNEXPECTED_DESTINATION']);
 function classify(r,task){
- if(active?.task===task)return ['orange','수집 요청 처리 중'];
- if(r?.queue_state==='claimed'||r?.state==='running')return ['orange','수집 중'];
- if(r?.queue_state==='pending')return ['gray','수집 대기'];
+ if(r?.state==='running'&&Date.now()-Date.parse(r.last_attempt_at)<25*60000)return ['orange','수집 중'];
+ if(active?.task===task){if(active.state==='claimed'||r?.queue_state==='claimed')return ['orange','서버 실행 확인 중'];return ['gray','서버 실행 대기 중'];}
+ if(r?.queue_state==='claimed')return ['orange','서버 실행 확인 중'];
+ if(r?.queue_state==='pending')return ['gray','서버 실행 대기 중'];
  if(!r)return ['gray',healthError?'상태 조회 실패':'미확인'];
  if(r.state==='restricted'||accessCodes.has(r.error_code))return ['orange','접근 오류 · 중단'];
  if(r.state==='error')return [Number(r.consecutive_failures)>=5?'red':'orange','최근 수집 오류'];
@@ -56,7 +57,7 @@ function render(){
  if(r&&r.collector_generation<17)detailBody.append(node('p','수동 전용 서버 업데이트 적용 확인 전입니다.'));
  const other=rows.some(x=>x.queue_state==='claimed'||x.queue_state==='pending'||x.state==='running');
  collect.disabled=!!active||requestBusy||other||!owner;
- collect.textContent=active||other?'수집 요청 처리 중':requestBusy?'요청 확인 중':'데이터 수집';
+ collect.textContent=requestBusy?'요청 확인 중':(active||other)?(active?.task===selected||r?.queue_state||r?.state==='running'?label:'다른 수집 요청 처리 중'):'데이터 수집';
  result.textContent=messages[selected]||'';
  note.textContent='자동수집·자동 재시도 중지 · '+(healthError?'상태 조회 실패':'상태 확인 '+dateTime(new Date().toISOString()));
 }
@@ -67,7 +68,7 @@ function resultText(d,task){
  if(d.state==='busy')return '다른 수집 요청이 진행 중입니다. 중복 요청하지 않았습니다.';
  if(d.state==='expired')return '서버가 요청을 받지 못해 만료되었습니다. 실행 완료가 아닙니다.';
  if(d.state==='unknown')return '서버 실행 결과를 확인하지 못했습니다. 최근 저장 및 누락 여부를 확인해 주세요.';
- if(d.state==='pending'||d.state==='claimed')return (d.state==='pending'?'서버 요청 등록 · 실행 대기':'서버 수집 요청 처리 중')+(Number.isFinite(d.remaining_orders)?' · 미수집 '+d.remaining_orders+'건':'');
+ if(d.state==='pending'||d.state==='claimed')return (d.state==='pending'?'서버 요청 등록 · 실행 대기 중 (수집 시작 전)':'서버 요청 수신 · 실제 수집 시작 여부 확인 중')+(Number.isFinite(d.remaining_orders)?' · 미수집 '+d.remaining_orders+'건':'');
  if(accessCodes.has(code))return '접근 확인 오류로 중단했습니다. 배민 접근 제한 또는 기존 보호 상태를 확인해야 합니다. ('+code+')';
  const changed=Number.isFinite(d.changed)?' · 저장 '+d.changed+'건':'';
  const remaining=Number.isFinite(d.remaining_orders)?' · 남은 '+d.remaining_orders+'건'+(Number.isFinite(d.remaining_days)?' / '+d.remaining_days+'일':''):'';
@@ -83,12 +84,12 @@ async function load(force=false){
  finally{busy=false;last=Date.now()}
 }
 async function checkRequest(force=false){
- if(!active||!owner||!visible()||pollBusy||(!force&&Date.now()-lastPoll<20000))return;
+ if(!active||!owner||!visible()||pollBusy||(!force&&Date.now()-lastPoll<10000))return;
  pollBusy=true;lastPoll=Date.now();const n=epoch,a=active;
  try{const {data,error}=await db().rpc('ks_baemin_manual_v1',{p_task:a.task,p_request_id:a.id});if(n!==epoch||active?.id!==a.id)return;
   if(error||!data||typeof data.state!=='string'){messages[a.task]='수집 결과 조회 실패 · 완료 여부 미확인';return}
   messages[a.task]=resultText(data,a.task);
-  if(!['pending','claimed'].includes(data.state)){active=null;persist();void load(true)}
+  if(['pending','claimed'].includes(data.state)){const moved=active.state!==data.state;active.state=data.state;persist();if(moved)void load(true)}else{active=null;persist();void load(true)}
  }catch{if(n===epoch)messages[a.task]='수집 결과 조회 실패 · 완료 여부 미확인'}
  finally{pollBusy=false;if(n===epoch)render()}
 }
@@ -100,7 +101,7 @@ collect.onclick=async()=>{
   if(n!==epoch)return;
   if(error||!data||typeof data.state!=='string'){messages[task]='요청 결과 미확인 · 상태를 확인한 뒤 다시 요청해 주세요.';void load(true);return}
   messages[task]=resultText(data,task);
-  if(data.state==='pending'&&typeof data.id==='string'){active={task,id:data.id};persist();lastPoll=0;void checkRequest(true)}
+  if(data.state==='pending'&&typeof data.id==='string'){active={task,id:data.id,state:'pending'};persist();lastPoll=0;void checkRequest(true)}
  }catch{if(n===epoch){messages[task]='요청 결과 미확인 · 상태를 확인한 뒤 다시 요청해 주세요.';void load(true)}}
  finally{requestBusy=false;if(n===epoch)render()}
 };
@@ -115,5 +116,5 @@ function bind(){if(bound||!db())return;bound=true;db().auth.onAuthStateChange((_
 refresh.onclick=()=>{load(true);checkRequest(true)};
 document.querySelectorAll('[data-main-tab]').forEach(b=>b.addEventListener('click',()=>setTimeout(()=>{load();checkRequest()},0)));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();checkRequest(true)}});
-window.addEventListener('load',bind);bind();setInterval(()=>{bind();load();checkRequest()},20000);
+window.addEventListener('load',bind);bind();setInterval(()=>{bind();load();if(active)checkRequest()},10000);
 })();
