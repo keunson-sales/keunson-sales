@@ -229,6 +229,8 @@ function renderCloudCollectionStatus262(host,rows,failed,fmt){
   for(const [task,label] of [['ads','광고'],['settlement','주문 정산'],['reviews','리뷰']]){
    const r=lookup.get(platform+'|'+task),[state,color]=cloudCollectionState262(r,now);
    const c=append(grid,'div',null,'ka149metric');append(c,'small',name+' '+label);
+   const planned={'baemin|ads':'5분','baemin|settlement':'매일 05:00','baemin|reviews':'10분','coupang|ads':'10분','coupang|reviews':'10분','yogiyo|reviews':'10분'}[platform+'|'+task];
+   if(planned)append(c,'small','목표 주기 '+planned+' · 실제 실행은 상태 확인');
    const st=append(c,'strong',state);st.style.color=color;st.style.fontSize='15px';
    append(c,'small','정상 관측 '+dt(r?.last_observed_at));
    append(c,'small','전송 확인 자료 '+dt(r?.last_uploaded_at));
