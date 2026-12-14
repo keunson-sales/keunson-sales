@@ -1,0 +1,12 @@
+#ksPwaOpen{background:transparent!important;color:inherit!important;border:1px solid currentColor!important;border-radius:8px!important;padding:6px 9px!important;font-size:12px!important;white-space:nowrap;min-height:32px}
+#ksPwaDialog{box-sizing:border-box;width:min(94vw,460px);max-height:85dvh;padding:18px;border:1px solid #dce2e9;border-radius:16px;color:#17243b;background:#fff;overflow:auto}
+#ksPwaDialog::backdrop{background:#0f172a66}
+#ksPwaDialog h2{margin:0;font-size:19px}#ksPwaDialog h3{font-size:14px;margin:16px 0 5px}#ksPwaDialog p{font-size:12px;line-height:1.6;margin:7px 0}
+#ksPwaDialog .ksPwaLine{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #edf0f4;font-size:13px;margin:0}
+#ksPwaDialog .ksPwaLine input{width:20px;height:20px;accent-color:#2563eb;flex:none}
+#ksPwaDialog .ksPwaButtons{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+#ksPwaDialog button{font-size:12px;padding:8px 12px;min-height:36px}
+#ksPwaDialog .ksPwaNotice{padding:10px;border-radius:8px;background:#f1f5f9;color:#475569}
+#ksPwaDialog .ksPwaHeader{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#ksPwaDialog [role=status]{overflow-wrap:anywhere}
+#ksPwaOpen[hidden]{display:none!important}
