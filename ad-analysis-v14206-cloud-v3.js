@@ -246,8 +246,8 @@ function cloudHours263(records,date,orders,available){
  for(const x of records.slice().sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at))){const end=Date.parse(x.observed_at),start=Date.parse(x.interval_start),d=x.delta_spend==null?null:Number(x.delta_spend),cum=x.cumulative_spend==null?null:Number(x.cumulative_spend);
   if(!Number.isFinite(end))continue;
   if(d!=null&&Number.isSafeInteger(d)&&Number.isFinite(start)&&start<end&&x.vat_basis==='excluded'&&(!prev||start>=prev.end)){
-   if(prev&&start>prev.end&&prev.period===x.period_start&&prev.vat===x.vat_basis&&prev.cum!=null&&cum!=null&&cum-prev.cum===d)allocate(prev.end,start,0,true,false);
-   allocate(start,end,d,false,d<0||x.kind==='correction');
+   if(prev&&start>prev.end&&start-prev.end<=20*60000&&prev.period===x.period_start&&prev.vat===x.vat_basis&&prev.cum!=null&&cum!=null&&cum-prev.cum===d)allocate(prev.end,start,0,true,false);
+   if(end-start<=20*60000)allocate(start,end,d,false,d<0||x.kind==='correction');
   }prev={end,cum,period:x.period_start,vat:x.vat_basis};
  }
  if(available)for(const o of orders){const h=Math.floor((o.t-base)/hour);if(h>=0&&h<24&&Number.isSafeInteger(o.gross)&&o.gross>=0){bins[h].sales+=o.gross;bins[h].orders++;}}
@@ -287,7 +287,7 @@ function renderCloudHours263(parent,bins,date,verified,daily){
  svg.addEventListener('pointercancel',ev=>{if(drag?.id===ev.pointerId){range=drag.old;drag=null;refresh();}});svg.addEventListener('pointerleave',()=>{if(!drag)cursor.setAttribute('visibility','hidden');});
  svg.addEventListener('keydown',ev=>{if(ev.key==='Escape'){range=null;refresh();return;}if(!['ArrowLeft','ArrowRight'].includes(ev.key))return;ev.preventDefault();const old=focus;focus=Math.max(0,Math.min(23,focus+(ev.key==='ArrowRight'?1:-1)));choose(ev.shiftKey?(range?.[0]??old):focus,focus);show(focus);});
  reset.onclick=()=>{range=null;refresh();cursor.setAttribute('visibility','hidden');hover.textContent='';};refresh();
- append(block,'p','시간별 광고매출은 현재 수집되지 않아 광고 ROAS는 표시하지 않습니다. 전체매출 대비 광고비는 별도 지표입니다. 광고비는 VAT 포함으로 환산하며, 시간 경계는 경과 시간 비율로 안분합니다. 미확인 구간은 0원 처리하지 않습니다.','ka149note');
+ append(block,'p','시간별 광고매출은 현재 수집되지 않아 광고 ROAS는 표시하지 않습니다. 전체매출 대비 광고비는 별도 지표입니다. 광고비는 VAT 포함으로 환산하며, 20분 이내 관측의 시간 경계만 경과 시간 비율로 안분합니다. 20분 초과 수집 공백은 시간별 효율에서 제외하며 미확인 구간은 0원 처리하지 않습니다.','ka149note');
 }
 function renderCloudAd260(m){
  const d=cloudObservationDate261(m);
@@ -329,6 +329,8 @@ function renderCloudAd260(m){
    if(data.length>300){append(output,'p','조회 한도 초과 · 합계 계산 보류','ka149note');return}
    const last=data[0],same=data.filter(x=>x.interval_start&&Date.parse(x.interval_start)>=Date.parse(start)&&x.delta_spend!=null),cross=data.filter(x=>x.interval_start&&Date.parse(x.interval_start)<Date.parse(start)&&x.delta_spend!=null);
    const sumDelta=rs=>rs.length?rs.reduce((s,r)=>s+Number(r.delta_spend),0):null;
+   const gaps=data.filter(x=>x.delta_spend!=null&&x.interval_start&&Date.parse(x.observed_at)-Date.parse(x.interval_start)>20*60000);
+   if(gaps.length)append(output,'p','장시간 수집 공백 '+gaps.length+'건 · 미배분 광고비(VAT 포함) '+spendWon(sumDelta(gaps))+' · 시간별 효율에서 제외','ka149note');
    const grid=append(output,'div',null,'ka149grid');
    for(const [label,value] of [['월 누적 광고비 (VAT 포함)',spendWon(last.cumulative_spend)],['CPC 입찰가 (설정값)',won(last.cpc)],['월 예산 (설정값)',won(last.budget)],['당일 관측 광고비 증감 (VAT 포함)',spendWon(sumDelta(same))]]){
     const cell=append(grid,'div',null,'ka149metric');append(cell,'small',label);append(cell,'strong',value);
