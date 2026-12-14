@@ -4427,4 +4427,5 @@ if(!dialog.open)dialog.showModal()}
 window.ksCalendarRef267={has,open};show(false);toggle.addEventListener('click',()=>show(cal.dataset.ksReferences!=='expanded'));document.getElementById('ksCalRefClose267').onclick=()=>dialog.close();
 })();
 </script>
+<script id="ks-mobile-calendar-first-v14268">(()=>{const home=document.getElementById('homeView'),month=document.getElementById('ksMonth'),calendar=document.getElementById('homeCalendar')?.closest('section.panel');if(!home||!month||!calendar||month.parentElement!==home||calendar.parentElement!==home)return;const desktopPosition=document.createComment('경영 달력 PC 원래 위치');calendar.before(desktopPosition);const mq=matchMedia('(max-width:760px) and (pointer:coarse)');function sync(){const mobile=document.documentElement.classList.contains('force-mobile-cal')||mq.matches;if(mobile){if(calendar.nextElementSibling!==month)month.before(calendar)}else if(desktopPosition.nextSibling!==calendar){desktopPosition.after(calendar)}}sync();mq.addEventListener?.('change',sync);window.addEventListener('resize',sync);window.addEventListener('orientationchange',sync);})();</script>
 </body></html>
