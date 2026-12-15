@@ -74,7 +74,7 @@ function ksReplyLocate254(ids,mode){
  if(mode==='advance')scroll.scrollTop=Math.min(Math.max(0,scroll.scrollHeight-scroll.clientHeight),scroll.scrollTop+Math.max(200,Math.floor(scroll.clientHeight*.85)));
  return {...info,found:false,top:scroll.scrollTop,height:scroll.scrollHeight,client:scroll.clientHeight,moved:scroll.scrollTop!==before,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-5};
 }
-async function ksReplySeek254(tab,ids,expires){
+async function ksReplySeek254(tab,ids,expires,firstPageOnly=false){
  const deadline=Math.min(Date.now()+90000,Date.parse(expires)-5000);let last=null,stable=0;
  for(let i=0;i<55&&Date.now()<deadline;i++){
   await ksReplyWindowGuard257(tab);const g=await chrome.tabs.sendMessage(tab.id,{type:'reviewGuard'});if(g?.ok!==true)throw Error('REVIEW_GUARD');
@@ -82,18 +82,19 @@ async function ksReplySeek254(tab,ids,expires){
   const r=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:ksReplyLocate254,args:[ids,mode]});const x=r?.[0]?.result;
   if(!x||typeof x.found!=='boolean')throw Error('REVIEW_LOCATE_UNVERIFIED');
   if(x.found){if(!ids.includes(x.id))throw Error('REVIEW_ID_MISMATCH');return {id:x.id};}
+  if(firstPageOnly){last=x;break;}
   const unchanged=last&&x.bottom&&!x.moved&&last.top===x.top&&last.height===x.height&&last.signature===x.signature;
   stable=unchanged?stable+1:0;last=x;if(stable>=12)break;await ksDelay(Math.min(1800,Math.max(0,deadline-Date.now())));
  }
  return {id:null,detail:'목록 '+(last?.markers??0)+'건 · 대상 '+(last?.targetVisible??0)+'건 · 중복 '+(last?.ambiguous??0)+'건 · '+(last?.scrollType||'unknown')};
 }
-async function ksReplyBatch254(tab,job){
+async function ksReplyBatch254(tab,job,firstPageOnly=false){
  const verified=[],skipped=[],remaining=[...job.items];let clicked=0,phase='DONE',error='',uncertain=false;
  while(remaining.length){
   if(Date.now()+5000>=Date.parse(job.expires_at)){phase='EXPIRED_BEFORE_CLICK';break;}
   let item;
   try{
-   const hit=await ksReplySeek254(tab,remaining.map(x=>x.id),job.expires_at);
+   const hit=await ksReplySeek254(tab,remaining.map(x=>x.id),job.expires_at,firstPageOnly);
    if(!hit.id){phase='LOCATE_REVIEW';error='대상 리뷰 카드 미확인 · '+hit.detail;break;}
    const i=remaining.findIndex(x=>x.id===hit.id);if(i<0)throw Error('REVIEW_ID_MISMATCH');item=remaining.splice(i,1)[0];
    await ksReplyWindowGuard257(tab);if((await chrome.tabs.sendMessage(tab.id,{type:'reviewGuard'}))?.ok!==true)throw Error('REVIEW_GUARD');
@@ -177,12 +178,40 @@ async function ksReplyWaitPage257(t,url,expires){
  throw Error('REPLY_FOREGROUND_PAGE_NOT_READY');
 }
 
+
+// Latest visible cards use the proven background submission path first.
+// Only exact, proven pre-submit misses may move to one foreground pass.
+async function ksReplyHybrid257(background,dash,cfg,job){
+ const first=await ksReplyBatch254(background,job,true);
+ if(first.verified.length===job.items.length||first.safe_partial!==true||first.clicked!==first.verified.length||!['LOCATE_REVIEW','CONTENT_LOCATE_REVIEW'].includes(first.phase))return first;
+ const done=new Set(first.verified.map(x=>x.id)),remaining=job.items.filter(x=>!done.has(x.id));
+ if(!remaining.length)return first;
+ let active;
+ try{
+  if(!(await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE]||Date.now()+5000>=Date.parse(job.expires_at))return first;
+  await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});
+  await ksReplyWindowGuard257(background);
+  if((await chrome.tabs.sendMessage(background.id,{type:'reviewGuard'}))?.ok!==true)return {...first,phase:'LOCATE_GUARD',error:'REVIEW_GUARD'};
+  await ksReplyClose257(background);
+  await ksPortalPreflight(KS_MOBILE_ROUTES.baemin);
+  active=await ksReplyOpenForeground257(job,KS_MOBILE_ROUTES.baemin);
+  await ksReplyWaitPage257(active,KS_MOBILE_ROUTES.baemin,job.expires_at);
+  await ksReplyOpenUnanswered255(active,job.expires_at);
+  await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});
+  if(!(await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE])throw Error('모바일 등록 사용 중지');
+ }catch(e){if(active)await ksReplyClose257(active);return {...first,phase:'FOREGROUND_PREPARE',error:String(e?.message||e)};}
+ try{
+  const second=await ksReplyBatch254(active,{...job,items:remaining});
+  return {...second,verified:[...first.verified,...second.verified],clicked:first.clicked+second.clicked,safe_partial:second.safe_partial===true};
+ }catch(e){return {...first,safe_partial:false,phase:'FOREGROUND_UNCONFIRMED',error:String(e?.message||e)};}
+ finally{await ksReplyClose257(active);}
+}
+
 async function ksMobileRun(dash,cfg,job){let source,submitted=false;let state='failed',result={code:'NOT_STARTED',count:0};try{
- ksValidateJob(job);await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});const url=KS_MOBILE_ROUTES[job.platform];await ksPortalPreflight(url);source=job.platform==='baemin'?await ksReplyOpenForeground257(job,url):await pcWindow(url);await ksReplyWaitPage257(source,url,job.expires_at);
+ ksValidateJob(job);await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});const url=KS_MOBILE_ROUTES[job.platform];await ksPortalPreflight(url);source=await pcWindow(url);await pcWaitPage(source,url);
  const guard=job.platform==='baemin'?'reviewGuard':'cpReviewGuard';let ready=false;for(let i=0;i<30;i++){await ksReplyWindowGuard257(source);try{const r=await chrome.tabs.sendMessage(source.id,{type:guard});if(r?.ok!==true)throw Error('리뷰 로그인 또는 접근 상태 확인 필요');if(job.platform==='baemin'||r.ready){ready=true;break;}}catch(e){if(!ksReviewNoReceiver(e))throw e;}await ksDelay(500);}if(!ready)throw Error('리뷰 수신기 준비 실패');
- if(job.platform==='baemin')await ksReplyOpenUnanswered255(source,job.expires_at);
  // Re-read approval immediately before submitting; never resubmit a running job after loss of response.
- if(!(await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE])throw Error('모바일 등록 사용 중지');await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});await ksReplyWindowGuard257(source);submitted=true;const response=job.platform==='baemin'?await ksReplyBatch254(source,job):await chrome.tabs.sendMessage(source.id,{type:'KS_STORE_APPROVED_REGISTER',items:job.items,expires_at:job.expires_at});
+ if(!(await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE])throw Error('모바일 등록 사용 중지');await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});await ksReplyWindowGuard257(source);submitted=true;const response=job.platform==='baemin'?await ksReplyHybrid257(source,dash,cfg,job):await chrome.tabs.sendMessage(source.id,{type:'KS_STORE_APPROVED_REGISTER',items:job.items,expires_at:job.expires_at});
  if(!response||!Array.isArray(response.verified)||response.verified.length>job.items.length||new Set(response.verified.map(x=>x.id)).size!==response.verified.length||response.verified.some(x=>!job.items.some(y=>y.id===x.id&&y.text===x.text)))throw Error('등록 확인 응답 없음');
  const count=await ksStoreCall(dash,'reviewResult',{device:cfg.device,job,verified:response.verified});if(count!==response.verified.length)throw Error('답글 저장 검증 실패');
  const safe=job.platform==='baemin'&&response.safe_partial===true&&Number.isInteger(response.clicked)&&response.clicked<=count;
