@@ -220,8 +220,8 @@ function cloudCollectionState262(row,now){
  return [label,row.state==='ok'?'#15803d':row.state==='error'||row.state==='restricted'?'#b91c1c':'#64748b'];
 }
 function renderCloudCollectionStatus262(host,rows,failed,fmt){
- host.replaceChildren();append(host,'h3','클라우드 자동수집 상태');
- append(host,'p','현재 서버 상태 · 조회 시점 기준 · 선택한 관측 날짜와 별도','ka149note');
+ host.replaceChildren();append(host,'h3','기존 네이버 서버 상태');
+ append(host,'p','기존 서버 전용 보고 · PC 수집과 별개','ka149note');
  if(failed){append(host,'p','상태 조회 실패 · 기존 광고비 기록과 별도 확인이 필요합니다.','ka149note');return;}
  const lookup=new Map(rows.map(r=>[r.platform+'|'+r.task,r]));
  const grid=append(host,'div',null,'ka149grid'),now=Date.now(),dt=t=>t&&Number.isFinite(Date.parse(t))?fmt(t):'미확인';
@@ -240,6 +240,31 @@ function renderCloudCollectionStatus262(host,rows,failed,fmt){
   }
  }
  append(host,'p','미설정은 수집 기능 미활성화, 상태 미연동은 보고 없음입니다. 상태 보고는 광고·리뷰 15분, 정산·미설정 12시간 기본 및 상태 변경 시 갱신합니다. 전송 확인 자료는 확인된 관측 시각이며 실제 전송 시각과 다를 수 있습니다.','ka149note');
+}
+function pcAdStatus271(row,now){
+ if(!row)return ['수집 기록 없음','#64748b'];
+ const age=now-Date.parse(row.observed_at);
+ if(!Number.isFinite(age)||age< -120000)return ['시각 확인 필요','#b45309'];
+ return age<=900000?['최근 수집 확인','#15803d']:['수집 갱신 지연','#b45309'];
+}
+async function renderPcCollectionStatus271(host,db,owner,fmt){
+ host.replaceChildren();append(host,'h3','PC 확장 프로그램 자동수집');
+ append(host,'p','현재 수집 경로 · 조회 시점 기준 · 목표 10분','ka149note');
+ const grid=append(host,'div',null,'ka149grid');
+ if(!owner){append(grid,'p','매장 확인 필요','ka149note');return;}
+ const read=async platform=>{try{return await db.from('ks_cloud_ad_observations_v1').select('observed_at').eq('user_id',owner).eq('platform',platform).eq('collection_source','pc').order('observed_at',{ascending:false}).limit(1);}catch{return {error:true};}};
+ const results=await Promise.all([read('baemin'),read('coupang')]);
+ for(const [i,name] of ['배민','쿠팡이츠'].entries()){
+  const r=results[i],row=r.data?.[0],c=append(grid,'div',null,'ka149metric');
+  append(c,'small',name+' 광고 · 목표 10분');
+  const [label,color]=r.error?['조회 실패','#b91c1c']:pcAdStatus271(row,Date.now());
+  const st=append(c,'strong',label);st.style.color=color;st.style.fontSize='15px';
+  append(c,'small','마지막 전송 확인 '+(row?fmt(row.observed_at):'미확인'));
+  append(c,'small','다음 목표 '+(row&&Number.isFinite(Date.parse(row.observed_at))?fmt(new Date(Date.parse(row.observed_at)+600000))+' (추정)':'미확인'));
+  append(c,'small','최근 시도·오류·설치 버전: PC 상세 보고 미연동');
+ }
+ const y=append(grid,'div',null,'ka149metric');append(y,'small','요기요 광고');append(y,'strong','자동수집 미구현');
+ append(host,'p','최근 저장 기록으로 판단합니다. 지연은 접근 제한을 뜻하지 않으며, 실제 다음 실행 시각과 활성화 여부는 PC 상태 보고 연동 전까지 확인할 수 없습니다.','ka149note');
 }
 function cloudHours263(records,date,orders,available){
  const base=Date.parse(date+'T00:00:00+09:00'),hour=3600000,bins=Array.from({length:24},(_,h)=>({h,spend:0,coverage:0,inferred:0,estimated:false,correction:false,sales:available?0:null,orders:available?0:null}));
@@ -293,12 +318,12 @@ function renderCloudHours263(parent,bins,date,verified,daily){
 }
 function renderCloudAd260(m){
  const d=cloudObservationDate261(m);
- const panel=section('클라우드 광고비 · 시간별 효율');
+ const panel=section('광고비 · 시간별 효율');
  append(panel,'p','배민 우리가게클릭 · '+d+' (선택 종료일, 당일 포함) · 광고비 VAT 포함 · 기존 마감 실적과 별도','ka149note');
  const ctl=append(panel,'div',null,'ka149controls'),btn=append(ctl,'button','시간별 효율 · 수집 기록 조회','ka150legend');
  btn.type='button';
  const statusHost=append(panel,'div');
- append(statusHost,'p','수집 기록 조회를 누르면 광고·주문 정산·리뷰 서버 상태도 함께 확인합니다.','ka149note');
+ append(statusHost,'p','수집 기록 조회를 누르면 현재 PC 광고 수집 상태를 확인합니다. 기존 서버 상태는 참고용으로 접어 표시합니다.','ka149note');
  const output=append(panel,'div');
  append(output,'p','조회 버튼을 누르면 선택 종료일의 관측 기록을 확인합니다. 당일도 조회할 수 있습니다. 변동 없는 수집은 로컬에만 기록될 수 있습니다.','ka149note');
  const fmt=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
@@ -306,16 +331,23 @@ function renderCloudAd260(m){
  const spendWon=v=>v==null?'—':won(Number(v)*1.1);
  btn.onclick=async()=>{
   if(btn.disabled)return;
-  btn.disabled=true;output.replaceChildren(el('p','조회 중…','ka149note'));statusHost.replaceChildren(el('p','서버 상태 조회 중…','ka149note'));
+  btn.disabled=true;output.replaceChildren(el('p','조회 중…','ka149note'));statusHost.replaceChildren(el('p','PC 수집 상태 조회 중…','ka149note'));
   try{
    const db=root.__ksSharedDb;
    if(!db)throw Error('db');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(d))throw Error('date');
-   try{
-    const st=await db.from('ks_cloud_collection_status_v1').select('platform,task,reported_at,last_observed_at,last_uploaded_at,next_run_at,state,error_code,collector_generation').limit(9);
-    if(!panel.isConnected)return;
-    renderCloudCollectionStatus262(statusHost,Array.isArray(st.data)?st.data:[],!!st.error||!Array.isArray(st.data),fmt);
-   }catch{if(panel.isConnected)renderCloudCollectionStatus262(statusHost,[],true,fmt)}
+   await renderPcCollectionStatus271(statusHost,db,m.strategyOwner,fmt);
+   if(!panel.isConnected)return;
+   const legacyDetails=append(statusHost,'details');append(legacyDetails,'summary','기존 네이버 서버 수집 상태 (참고)');
+   const legacyHost=append(legacyDetails,'div');
+   legacyDetails.addEventListener('toggle',async()=>{
+    if(!legacyDetails.open||legacyDetails.dataset.loaded)return;
+    legacyDetails.dataset.loaded='1';
+    try{
+     const st=await db.from('ks_cloud_collection_status_v1').select('platform,task,reported_at,last_observed_at,last_uploaded_at,next_run_at,state,error_code,collector_generation').eq('user_id',m.strategyOwner).limit(9);
+     if(panel.isConnected)renderCloudCollectionStatus262(legacyHost,Array.isArray(st.data)?st.data:[],!!st.error||!Array.isArray(st.data),fmt);
+    }catch{if(panel.isConnected)renderCloudCollectionStatus262(legacyHost,[],true,fmt)}
+   });
    const start=d+'T00:00:00+09:00',end=shift(d,1)+'T00:00:00+09:00';
    if(!m.strategyOwner)throw Error('owner');
    const {data:observations,error}=await db.from('ks_cloud_ad_observations_v1').select('observed_at,interval_start,cumulative_spend,delta_spend,budget,cpc,kind,period_start,vat_basis').eq('user_id',m.strategyOwner).eq('platform','baemin').eq('campaign_key','13711143').gte('observed_at',new Date(Date.parse(start)-1800000).toISOString()).lt('observed_at',new Date(Date.parse(end)+1800000).toISOString()).order('observed_at',{ascending:false}).limit(301);
@@ -350,7 +382,7 @@ function renderCloudAd260(m){
    }
    table(details,['관측 시작','관측 종료','월 누적액(VAT 포함)','증감(VAT 포함)','CPC 설정값','구분'],data.map(x=>[x.interval_start?fmt(x.interval_start):'—',fmt(x.observed_at),spendWon(x.cumulative_spend),spendWon(x.delta_spend),won(x.cpc),({baseline:'기준값',increase:'증가',correction:'조정',unchanged:'설정변경'})[x.kind]||x.kind]),false);
    append(output,'p','최초 기준값은 당일 광고비가 아닙니다. 증감액은 관측 구간 기준이며 실제 클릭 시각이 아닙니다. 기존 일별 광고비·손익에는 합산하지 않습니다.','ka149note');
-  }catch{if(panel.isConnected){output.replaceChildren(el('p','관측 기록 조회 실패 · 로그인 권한 또는 연결 상태를 확인하세요.','ka149note'));if(statusHost.textContent==='서버 상태 조회 중…')renderCloudCollectionStatus262(statusHost,[],true,fmt)}}
+  }catch{if(panel.isConnected){output.replaceChildren(el('p','관측 기록 조회 실패 · 로그인 권한 또는 연결 상태를 확인하세요.','ka149note'));if(statusHost.textContent==='PC 수집 상태 조회 중…')statusHost.replaceChildren(el('p','PC 수집 상태 조회 실패','ka149note'))}}
   finally{btn.disabled=false}
  };
 }
