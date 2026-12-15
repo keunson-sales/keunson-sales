@@ -12,9 +12,29 @@ async function read(q){const r=await q;if(r.error)throw Error(explain(r.error));
 async function ctx(db){const s=await db.auth.getSession();const u=s.data?.session?.user?.id;if(s.error||!u||await read(db.rpc('store_owner_id'))!==u)throw Error('매장 관리자 로그인 필요');return u;}
 function reviewMessage(r){if(!r)return '원격 등록 기록 없음';const state=r.state==='pending'&&Date.parse(r.expires_at)<=Date.now()?'expired':r.state;return (phase[state]||state)+(Number.isInteger(r.result?.count)?' · 확인 '+r.result.count+'건':'')+(r.result?.error?' · '+r.result.error:'')+' · '+time(r.finished_at||r.created_at);}
 function syncMessage(r){if(!r)return '동기화 요청 없음';const x=r.result||{};if(r.state==='pending'&&Date.parse(r.expires_at)<=Date.now())return '동기화 요청 만료';if(r.state==='pending')return '동기화 요청 접수 · 매장 PC 대기';if(r.state==='running')return '댓글 동기화 실행 중';if(r.state==='failed')return '동기화 실패 · '+(x.code||'확인 필요')+' · '+(x.stage||'');if(r.state==='done')return '동기화 '+(x.code==='REVIEW_SYNC_PARTIAL'?'부분 완료':'완료 (확인한 범위)')+' · '+(x.count??0)+'건 · 신규 '+(x.added??0)+' · 변경 '+(x.updated??0)+' · 삭제된 답글 확인 '+(x.removed??0)+' · '+time(r.finished_at);return '동기화 상태 '+r.state;}
-async function queue(db,p,items,notify){const u=await ctx(db);if(!names[p]||!Array.isArray(items))throw Error('지원하지 않는 플랫폼');const unique=[...new Map(items.map(x=>[String(x.id),{id:String(x.id),text:String(x.text||'').trim()}])).values()];if(!unique.length)throw Error('승인된 미답변이 없습니다. 리뷰 내용을 검토하고 승인하세요.');if(unique.some(x=>!x.text||x.text.includes('[사장님 확인 필요]')||x.text.length>(p==='baemin'?5000:300)))throw Error('승인 답글 내용을 확인하세요.');
- const active=await read(db.from(jobs).select('items,state,expires_at').eq('user_id',u).eq('platform',p).in('state',['pending','running','uncertain']).limit(100));const blocked=new Set((active||[]).filter(x=>x.state!=='pending'||Date.parse(x.expires_at)>Date.now()).flatMap(x=>(x.items||[]).map(y=>y.id)));const available=unique.filter(x=>!blocked.has(x.id));const blockedCount=unique.length-available.length;const chosen=available.slice(0,20);if(!chosen.length)throw Error('선택한 리뷰는 이전 등록 결과 확인이 필요합니다. 실제 포털 답글 상태를 먼저 확인하세요.');
- const extra=(blockedCount?' · 이전 작업 확인 필요 '+blockedCount+'건 제외':'')+(available.length>20?' · 20건 먼저 등록 (나머지는 다음 요청)':'');if(!confirm(names[p]+'의 검토·승인된 답글 '+chosen.length+'건을 실제 배달앱에 등록할까요?'+extra))return '등록 취소 · 승인 초안 유지';
+
+function plan(p,rows,{pending,checked}={}){
+ const risk=/불만|실망|별로|맛없|맛 없|누락|오배송|늦었|늦게|차갑|식었|딱딱|눅눅|짜요|너무 짜|너무 달|냄새|이물|환불|아쉽|불친절|안 왔|안왔|부족|질겨|질기|배달.*문제|배달.*문자|다시는|안 익|덜 익|상했|배탈|신고|비위생|아팠|취소|못 먹/;
+ const personal=/\d{2,3}[- .]\d{3,4}[- .]\d{4}|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
+ const result={items:[],missing:0,review:0,invalid:0,pending:0};
+ for(const r of rows){
+  if(!(p==='baemin'?pending(r):r.reply_status==='unanswered'))continue;
+  result.pending++;
+  const text=String(r.reply_draft||'').trim(),source=String((p==='baemin'?r.contents:r.review_text)||'');
+  if(!text){result.missing++;continue;}
+  if(text!==r.reply_draft||[...text].length>(p==='baemin'?5000:300)){result.invalid++;continue;}
+  if(text.includes('[사장님 확인 필요]')){result.review++;continue;}
+  const risky=Number(r.rating)!==5||risk.test(source)||personal.test(source)||personal.test(text)||(p==='baemin'&&checked(r));
+  if(risky&&r.reply_approved!==true){result.review++;continue;}
+  result.items.push({id:String(p==='baemin'?r.review_id:r.review_key),text});
+ }
+ return result;
+}
+function planNote(x){return [x.review?'개별 검토 필요 '+x.review+'건':null,x.missing?'초안 없음 '+x.missing+'건':null,x.invalid?'초안 저장/길이 확인 '+x.invalid+'건':null].filter(Boolean).join(' · ');}
+
+async function queue(db,p,items,notify,excluded=''){const u=await ctx(db);if(!names[p]||!Array.isArray(items))throw Error('지원하지 않는 플랫폼');const unique=[...new Map(items.map(x=>[String(x.id),{id:String(x.id),text:String(x.text||'').trim()}])).values()];if(!unique.length)throw Error('승인된 미답변이 없습니다. 리뷰 내용을 검토하고 승인하세요.');if(unique.some(x=>!x.text||x.text.includes('[사장님 확인 필요]')||x.text.length>(p==='baemin'?5000:300)))throw Error('승인 답글 내용을 확인하세요.');
+ const active=await read(db.from(jobs).select('items,state,expires_at').eq('user_id',u).eq('platform',p).in('state',['pending','running','uncertain']).limit(100));const blocked=new Set((active||[]).filter(x=>x.state!=='pending'||Date.parse(x.expires_at)>Date.now()).flatMap(x=>(x.items||[]).map(y=>y.id)));const available=unique.filter(x=>!blocked.has(x.id));const blockedCount=unique.length-available.length;const chosen=available.slice(0,20);if(!chosen.length)throw Error('선택한 리뷰는 이전 등록 결과 확인이 필요합니다. 실제 포털 답글 상태를 먼저 확인하세요.'+(excluded?' · '+excluded:''));
+ const extra=(excluded?' · '+excluded:'')+(blockedCount?' · 이전 작업 확인 필요 '+blockedCount+'건 제외':'')+(available.length>20?' · 20건 먼저 등록 (나머지는 다음 요청)':'');if(!confirm(names[p]+'의 답글 '+chosen.length+'건을 검토하셨나요? 확인하면 일괄 승인하여 실제 배달앱에 등록합니다.'+extra))return '등록 취소 · 승인 초안 유지';
  const id=crypto.randomUUID();const row=await read(db.from(jobs).insert({request_id:id,user_id:u,platform:p,action:'register',items:chosen,approved:true}).select('request_id,state,created_at,expires_at').single());if(row.state!=='pending')throw Error('등록 요청 접수 확인 실패');notify('서버 접수 · '+chosen.length+'건'+extra);
  for(let i=0;i<12&&!document.hidden;i++){await wait(10000);const r=await read(db.from(jobs).select('state,result,created_at,expires_at,finished_at').eq('user_id',u).eq('request_id',id).single());if(!['pending','running'].includes(r.state))return reviewMessage(r)+extra;notify(reviewMessage(r));}return '등록 요청 접수됨 · 결과는 저장 리뷰 새로고침에서 확인하세요'+extra;
 }
@@ -23,5 +43,5 @@ async function sync(db,p,notify){const u=await ctx(db);if(!cmd[p])throw Error('�
  for(let i=0;i<12&&!document.hidden;i++){await wait(10000);const r=await read(db.from(pcs).select('command_id,state,result,expires_at,finished_at').eq('device_id',x.device_id).eq('owner_id',u).single());if(r.command_id!==id)return '동기화 작업이 변경됨 · 저장 리뷰 새로고침';if(!['pending','running'].includes(r.state))return syncMessage(r);notify(syncMessage(r));}return '동기화 요청 접수됨 · 결과는 저장 리뷰 새로고침에서 확인하세요';
 }
 async function last(db,p){const u=await ctx(db);const r=await read(db.from(jobs).select('state,result,created_at,expires_at,finished_at').eq('user_id',u).eq('platform',p).order('created_at',{ascending:false}).limit(1));const s=await read(db.from(pcs).select('state,result,expires_at,finished_at').eq('owner_id',u).eq('command',cmd[p]).order('heartbeat_at',{ascending:false}).limit(1));return (r?.length?reviewMessage(r[0]):'등록 요청 없음')+(s?.length?' / '+syncMessage(s[0]):'');}
-window.ksRemoteReview211={queue,sync,last,explain};
+window.ksRemoteReview211={queue,sync,last,explain,plan,planNote};
 })();
