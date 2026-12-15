@@ -253,18 +253,34 @@ async function renderPcCollectionStatus271(host,db,owner,fmt){
  const grid=append(host,'div',null,'ka149grid');
  if(!owner){append(grid,'p','매장 확인 필요','ka149note');return;}
  const read=async platform=>{try{return await db.from('ks_cloud_ad_observations_v1').select('observed_at').eq('user_id',owner).eq('platform',platform).eq('collection_source','pc').order('observed_at',{ascending:false}).limit(1);}catch{return {error:true};}};
- const results=await Promise.all([read('baemin'),read('coupang')]);
- for(const [i,name] of ['배민','쿠팡이츠'].entries()){
-  const r=results[i],row=r.data?.[0],c=append(grid,'div',null,'ka149metric');
+ const report=async()=>{try{return await db.from('ks_pc_transfer_pilot_v1').select('collector_status,collector_status_at,heartbeat_at,enabled').eq('owner_id',owner).not('collector_status_at','is',null).order('collector_status_at',{ascending:false}).limit(1);}catch{return {error:true};}};
+ const [b,cp,rp]=await Promise.all([read('baemin'),read('coupang'),report()]);
+ const pr=rp.data?.[0],snap=pr?.collector_status?.schema===1?pr.collector_status:null,age=Date.now()-Date.parse(pr?.collector_status_at),fresh=!!snap&&Number.isFinite(age)&&age>=-120000&&age<=900000;
+ const ver=typeof snap?.version==='string'&&/^2\.0\.\d+$/.test(snap.version)?snap.version:null;
+ const date=v=>v&&Number.isFinite(Date.parse(v))?fmt(v):'미확인';
+ const labels={ENABLED:'활성화',DISABLED:'사용 중지',PAUSED:'수집 중단',RUNNING:'수집 중',RECOVERY_WAIT:'자동 복구 · 다음 수집 대기',DB_VERIFIED:'저장 검증 완료',DB_VERIFIED_PARTIAL:'부분 저장 검증 완료'};
+ append(host,'p',snap?'PC 설치 버전 '+(ver?'V'+ver:'미확인')+' · 상태 보고 '+date(pr.collector_status_at)+(fresh?'':' · 보고 갱신 지연')+(pr.enabled===false?' · 원격 지시 중지':''):rp.error?'PC 상태 보고 조회 실패':'PC 상태 보고 대기 · V2.0.31 설치 및 연결 후 확인','ka149note');
+ for(const [name,platform,r] of [['배민','baemin',b],['쿠팡이츠','coupang',cp]]){
+  const row=r.data?.[0],p=snap?.ads?.[platform],c=append(grid,'div',null,'ka149metric');
   append(c,'small',name+' 광고 · 목표 10분');
-  const [label,color]=r.error?['조회 실패','#b91c1c']:pcAdStatus271(row,Date.now());
+  let [label,color]=r.error?['조회 실패','#b91c1c']:pcAdStatus271(row,Date.now());
+  if(fresh&&p){
+   if(pr.enabled===false){label='원격 지시 중지';color='#64748b';}
+   else if(p.code==='PAUSED'){label='수집 중단';color='#b91c1c';}
+   else if(p.enabled===false){label='사용 중지';color='#64748b';}
+   else if(p.code==='RUNNING'||p.code==='RECOVERY_WAIT'||p.code==='ENABLED'){label=labels[p.code];color='#b45309';}
+  }
   const st=append(c,'strong',label);st.style.color=color;st.style.fontSize='15px';
-  append(c,'small','마지막 전송 확인 '+(row?fmt(row.observed_at):'미확인'));
-  append(c,'small','다음 목표 '+(row&&Number.isFinite(Date.parse(row.observed_at))?fmt(new Date(Date.parse(row.observed_at)+600000))+' (추정)':'미확인'));
-  append(c,'small','최근 시도·오류·설치 버전: PC 상세 보고 미연동');
+  append(c,'small','마지막 전송 확인 '+(row?date(row.observed_at):'미확인'));
+  if(p){
+   append(c,'small',(fresh?'PC 상태: ':'마지막 보고 상태: ')+(labels[p.code]||'확인 필요')+' · '+(p.enabled===true?'체크 켜짐':'체크 꺼짐'));
+   append(c,'small','최근 시도 '+date(p.last_attempt)+(p.stage?' · '+String(p.stage).slice(0,80):''));
+   if(p.error)append(c,'small','확인 사항: '+String(p.error).slice(0,150));
+  }
+  append(c,'small','다음 목표 '+(fresh&&p?(p.enabled===true&&pr.enabled!==false?(p.next_target?date(p.next_target):'수집 대기'):'중지'):row&&Number.isFinite(Date.parse(row.observed_at))?fmt(new Date(Date.parse(row.observed_at)+600000))+' (추정)':'미확인'));
  }
  const y=append(grid,'div',null,'ka149metric');append(y,'small','요기요 광고');append(y,'strong','자동수집 미구현');
- append(host,'p','최근 저장 기록으로 판단합니다. 지연은 접근 제한을 뜻하지 않으며, 실제 다음 실행 시각과 활성화 여부는 PC 상태 보고 연동 전까지 확인할 수 없습니다.','ka149note');
+ append(host,'p','PC 상태는 최근 보고 기준이며 실제 수집 성공은 서버에 저장된 관측 자료로 확인합니다. 다음 목표 시각은 예약 시각이며 실행을 보장하지 않습니다.','ka149note');
 }
 function cloudHours263(records,date,orders,available){
  const base=Date.parse(date+'T00:00:00+09:00'),hour=3600000,bins=Array.from({length:24},(_,h)=>({h,spend:0,coverage:0,inferred:0,estimated:false,correction:false,sales:available?0:null,orders:available?0:null}));
