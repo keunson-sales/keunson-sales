@@ -1,8 +1,56 @@
 {
   "schema": 1,
-  "generation": 29,
-  "version": "2.0.29",
-  "source_commit": "bbe62295a424c2b7b137312006f9ebe36ddd4a04",
-  "bootstrap_only": true,
-  "files": []
+  "generation": 30,
+  "version": "2.0.30",
+  "source_commit": "a3acecaaaf4973e5cda5452da64bd071f07a6605",
+  "files": [
+    {
+      "name": "manifest.json",
+      "path": "extension-store-updates/releases/0030/manifest.json",
+      "size": 2372,
+      "sha256": "8a847c19a880a2ab105063a3222e410d06006d3ad220ba7236dc21d8b0228b4d"
+    },
+    {
+      "name": "pilot-worker.js",
+      "path": "extension-store-updates/releases/0030/pilot-worker.js",
+      "size": 30022,
+      "sha256": "33c3548136b81f493d2ac0202f53fa698253d8707909aa9943a365829ec9ebd2"
+    },
+    {
+      "name": "pilot.html",
+      "path": "extension-store-updates/releases/0030/pilot.html",
+      "size": 7542,
+      "sha256": "59e3e37582f43b9b8911736099e3cf4cc267e47d1b12ccf98510fb9dd84b4282"
+    },
+    {
+      "name": "reconnect-worker.js",
+      "path": "extension-store-updates/releases/0030/reconnect-worker.js",
+      "size": 7866,
+      "sha256": "1b7aae7c0ed705675f63ca652f9e684157da3cbabd91b2f5af49b83d95738b79"
+    },
+    {
+      "name": "review/relay.js",
+      "path": "extension-store-updates/releases/0030/review/relay.js",
+      "size": 591,
+      "sha256": "467331dd3ce7868dae72f7c69d0405db75a7b5603be0834c3db175fc192ad4d7"
+    },
+    {
+      "name": "store/prepared-tabs-options.js",
+      "path": "extension-store-updates/releases/0030/store/prepared-tabs-options.js",
+      "size": 1848,
+      "sha256": "dfd6daa2038caffbf1dbe8e5266496f2c9f512044fdd157bf43465bd61918922"
+    },
+    {
+      "name": "store-lifecycle.js",
+      "path": "extension-store-updates/releases/0030/store-lifecycle.js",
+      "size": 3041,
+      "sha256": "e81486cf267f68af8a1df54f7a953401810a7ea567b67730084992ee6712b0b5"
+    },
+    {
+      "name": "store/coupang-ad-v230.js",
+      "path": "extension-store-updates/releases/0030/store/coupang-ad-v230.js",
+      "size": 7742,
+      "sha256": "50fe0f8c5f4102abfe3ba37054a4132b687dbff16c1b157a88ed677a1b626a2f"
+    }
+  ]
 }
