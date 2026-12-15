@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "generation": 26,
+  "version": "2.0.26",
+  "source_commit": "2dbe72b1085b3358d12a3d7b88f5012573397e07",
+  "files": [
+    {
+      "name": "manifest.json",
+      "path": "extension-updates/releases/0026/manifest.json",
+      "size": 2341,
+      "sha256": "0ff0b478cf5e2652a0fb998ad393646357a8d1494ca24f68d012d1eaaa1b8f99"
+    }
+  ]
+}
