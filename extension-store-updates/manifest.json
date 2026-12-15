@@ -557,12 +557,6 @@
       "path": "extension-store-updates/releases/0045/store/baemin-bid-auto-v244.js"
     },
     {
-      "name": "store/maintenance-options-v244.js",
-      "size": 1867,
-      "sha256": "57fe40e3f24bb46a4ec0157348257ea2738df99a203f39d25a8483b5a9789f55",
-      "path": "extension-store-updates/releases/0045/store/maintenance-options-v244.js"
-    },
-    {
       "name": "store/maintenance-v244.js",
       "size": 5505,
       "sha256": "e0aa7567fd3ceafb9584b0d72ab53ea0d0b724bdb146da2052257872f565e07c",
