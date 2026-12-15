@@ -1,0 +1,106 @@
+{
+  "manifest_version": 3,
+  "name": "큰손닭강정 통합 수집기",
+  "version": "2.0.38",
+  "description": "배민·쿠팡·요기요 통합 수집기 · 리뷰 자동수집 및 광고 서버 연동 검증판",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://keunson-sales.github.io/*",
+    "https://self.baemin.com/*",
+    "https://store.coupangeats.com/*",
+    "https://ceo.yogiyo.co.kr/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_title": "큰손닭강정 통합 수집기 (정산 화면에서 클릭)"
+  },
+  "background": {
+    "service_worker": "store-lifecycle-v238.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://store.coupangeats.com/merchant/management/orders/*"
+      ],
+      "js": [
+        "coupang/parser.js",
+        "coupang/collector.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://keunson-sales.github.io/keunson-sales/*"
+      ],
+      "js": [
+        "coupang/bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://keunson-sales.github.io/keunson-sales/*"
+      ],
+      "js": [
+        "review/bridge.js",
+        "review/yogiyo-bridge.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://self.baemin.com/shops/14900649/reviews*"
+      ],
+      "js": [
+        "review/capture.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://self.baemin.com/shops/14900649/reviews*"
+      ],
+      "js": [
+        "review/relay.js",
+        "review/assist.js",
+        "review/auto-v238.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://store.coupangeats.com/merchant/management/reviews*"
+      ],
+      "js": [
+        "review/coupang.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://keunson-sales.github.io/keunson-sales/*"
+      ],
+      "js": [
+        "review/yogiyo-dashboard.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://ceo.yogiyo.co.kr/reviews*"
+      ],
+      "js": [
+        "review/yogiyo-core.js",
+        "review/yogiyo.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "pilot.html"
+}
