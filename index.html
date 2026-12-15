@@ -340,7 +340,7 @@ html.force-mobile-cal #homeCalendar .cal-day:not(.cal-week-total) .cal-date{font
 #rhPanel #rhDetail .rhSummary{padding:7px 10px;margin:3px 0;font-size:13px}
 @media(max-width:750px){#rhPanel #rhStats .rhMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#rhPanel #rhStats{grid-template-columns:1fr}#rhPanel .rhDay{min-height:76px;padding:2px!important}}
-</style><script src="fulfilment-v14109.js?v=14.210"></script><script src="sales-analytics-v14111.js?v=14.242"></script><script src="ad-insights-v14204.js?v=14.247"></script><script src="ad-analysis-v143-live.js?v=4"></script><script src="order-review-merge-v1490.js?v=14.126"></script><script src="phone-delivery-core-v14101.js?v=14.101"></script><script src="recook-core-v14102.js?v=14.135"></script><script src="live-dashboard-v14179.js?v=14.260"></script><script>(()=>{
+</style><script src="fulfilment-v14109.js?v=14.210"></script><script src="sales-analytics-v14111.js?v=14.242"></script><script src="ad-insights-v14204.js?v=14.247"></script><script src="ad-analysis-v143-live.js?v=4"></script><script src="order-review-merge-v1490.js?v=14.126"></script><script src="phone-delivery-core-v14101.js?v=14.101"></script><script src="recook-core-v14102.js?v=14.135"></script><script src="live-dashboard-v14179.js?v=14.284"></script><script>(()=>{
 const cutoff='2026-12-01', supported=new Set(['baemin','coupang','yogiyo','naver','delivery_special']), aggregateChannels=new Set([...supported,'ddangyo','delivery_special']);
 const dayOf=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'});
 const today=()=>dayOf(Date.now());
@@ -1405,9 +1405,10 @@ function forecastFinance190(v,date,mode='future'){
  const by={...v.channels}, actual=dayMap.get(date);
  for(const [ch,z] of Object.entries(by)){
   if(!window.ksFinance175?.auto(ch,date)||!z.sales&&!z.ads)continue;
-  const existing=mode!=='future'?actual?.channels?.[ch]:null;
+  const existing=mode==='live284'?v._livePrior284?.[ch]:mode!=='future'?actual?.channels?.[ch]:null;
   const gross=x=>Math.max(0,Number(x?.sales||0)-Number(x?.recook||0));
-  const total=gross(z),actualGross=Math.min(total,gross(existing)),actualAmount=existing?.auto175?.amount;
+  const total=gross(z),priorGross=gross(existing),shrunk=mode==='live284'&&total<priorGross,actualGross=shrunk?0:Math.min(total,priorGross),actualAmount=shrunk?null:existing?.auto175?.amount;
+  if(mode==='live284'&&total===priorGross&&Number(z.sales)===Number(existing?.sales)&&Number(z.recook||0)===Number(existing?.recook||0)&&Number.isFinite(actualAmount)){by[ch]={...z,auto175:existing.auto175};continue;}
   if(mode==='completed'&&Number.isFinite(actualAmount)){by[ch]={...z,auto175:existing.auto175};continue}
   const today=window.ksSalesToday(),end=date<today?date:today;
   let rate=null;
@@ -1421,7 +1422,7 @@ function forecastFinance190(v,date,mode='future'){
    const cfg=channelSetting(ch,date)||channelRates.filter(x=>x.channel===ch&&x.scope==='month'&&x.effective_date<=date).sort((a,b)=>b.effective_date.localeCompare(a.effective_date))[0];
    if(cfg?.settlement_rate!=null&&Number.isFinite(Number(cfg.settlement_rate))&&Number(cfg.settlement_rate)>=0&&Number(cfg.settlement_rate)<=100)rate=Number(cfg.settlement_rate)/100;
   }
-  if(rate===null&&gross(existing)>0&&Number.isFinite(actualAmount)){const value=actualAmount/gross(existing);if(value>=0&&value<=1)rate=value;}
+  if(rate===null&&gross(existing)>0&&Number.isFinite(existing?.auto175?.amount)){const value=existing.auto175.amount/gross(existing);if(value>=0&&value<=1)rate=value;}
   if(rate===null&&total>0)return null;
   const amount=Number.isFinite(actualAmount)?actualAmount+Math.round(Math.max(0,total-actualGross)*(rate??0)):total===0?-Math.max(0,Number(z.ads)||0):Math.round(total*(rate??0));
   by[ch]={...z,auto175:{amount,estimated:true,source:'최근 정산율 기반 예측 (광고비 포함)'}};
@@ -4464,5 +4465,5 @@ html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total .cal-date{flex:
 html.force-mobile-cal #app #homeCalendar .cal-week-total.ksCalFuture270{display:none!important}
 </style>
 <script src="naver-workspace-v14273.js?v=10" defer></script>
-<script src="business-upgrades-v14281.js?v=3" defer></script>
+<script src="business-upgrades-v14281.js?v=4" defer></script>
 </body></html>

@@ -196,7 +196,7 @@
     return {sales:Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null,message:Number.isSafeInteger(v)&&v>0&&v<=100000000?'':'저장된 AI 예측 없음 · AI 경영관리에서 분석 실행'};
   }
   function invalidate(){cache.clear();settlementDiscountCache.clear();}
-  function reset(){invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='prev';scope='';hideTip();}
+  function reset(){root.__ksLiveProfitSnapshot284=null;invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='prev';scope='';hideTip();}
   function style(){
     if(document.getElementById('ks1491style'))return;
     const s=el('style');s.id='ks1491style';s.textContent=`
@@ -227,6 +227,19 @@
 .ksForecastChannel236 b{color:#2563eb;font-weight:650}
 `;document.head.append(s);
     if(!eventsReady){eventsReady=true;document.addEventListener('pointerdown',e=>{if(tipAnchor&&!tipAnchor.contains(e.target))hideTip();});document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip();});root.addEventListener('ks-sales-changed',invalidate);root.addEventListener('ks-settlement-finance-changed',invalidate);document.getElementById('logout')?.addEventListener('click',reset);}
+  }
+  function liveProfitSnapshot(ctx,total){
+    const {owner,d,rows,limit,walkKnown}=ctx,channels=Object.create(null),base=start(d);
+    for(const r of rows){
+      const ms=stamp(r.ordered_at)-base;
+      if(!Number.isFinite(ms)||ms<0||ms>=limit||ms>=DAY)continue;
+      const ch=r.channel==='special'?'delivery_special':r.channel;
+      if(!ch)continue;
+      const v=root.ksFulfilment14109.gross(r),z=channels[ch]||(channels[ch]={sales:0,recook:0});
+      z.sales+=v;if(r._recook14102)z.recook+=v;
+    }
+    if(Object.values(channels).reduce((n,z)=>n+z.sales,0)!==total.gross)return null;
+    return {owner,date:d,gross:total.gross,channels,walkKnown,at:Date.now()};
   }
   function draw(ctx){
     const {db,owner,d,rows,history:hist,limit,walkKnown,historyOK,walkRows,alive,renderBreakdowns}=ctx;
@@ -307,6 +320,7 @@
     }
     heroHit.onclick=()=>{compareMode=compareMode==='week'?'prev':'week';hideTip();paintComparison();hourly();platforms();};
     paintComparison();hourly();platforms();old.replaceWith(grid);mounted236=true;breakdowns();if(canRead&&aiProvider236==='gpt'){const hit=gptCache236.get(JSON.stringify([owner,d]));if(!hit||Date.now()-hit.at>=300000)void refreshAI(false);}
+    root.__ksLiveProfitSnapshot284=liveProfitSnapshot(ctx,s);root.dispatchEvent(new Event('ks-live-profit-updated284'));
     const status=document.getElementById('plStatus');if(status){status.hidden=walkKnown&&rows.length>0;if(!walkKnown){status.textContent='포장 수집 자료 조회 실패 · 배달 매출만 표시';status.hidden=false;}else if(!rows.length){status.textContent='수집 자료 없음 · 실제 매출 0원 확정 아님';status.hidden=false;}}
   }
   async function prepare({db,owner,d,delivery}){
