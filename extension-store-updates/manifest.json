@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "generation": 49,
-  "version": "2.0.49",
-  "source_commit": "03655a701a7c2d5b4896386d25bc051b1431cdde",
+  "generation": 50,
+  "version": "2.0.50",
+  "source_commit": "415ec93f4442166f1d43c6cbacc9d6e466bf0d45",
   "files": [
     {
       "name": "manifest.json",
       "size": 2365,
-      "sha256": "2da587bafc25bbfd9f327e3af1b77c2555eefdb96753c54ecec16fd8165f9965",
-      "path": "extension-store-updates/releases/0049/manifest.json"
+      "sha256": "5e8a7c273b01b5ecade074225a8bf9dc1542cb3d71398713759ea74625e56105",
+      "path": "extension-store-updates/releases/0050/manifest.json"
     },
     {
       "name": "pilot-worker.js",
-      "path": "extension-store-updates/releases/0049/pilot-worker.js",
+      "path": "extension-store-updates/releases/0050/pilot-worker.js",
       "size": 30476,
       "sha256": "48fee3dc3caf11bdc610922d75d3e7a9b9f9d2b6fbebbae5e0603a318a9ce5d0"
     },
@@ -20,179 +20,179 @@
       "name": "pilot.html",
       "size": 9039,
       "sha256": "2b1b2a118cdb589b10f9a6d2f8cdd2dbf09fb55b0a1f6dacdd1bf7ac32dd0ba0",
-      "path": "extension-store-updates/releases/0049/pilot.html"
+      "path": "extension-store-updates/releases/0050/pilot.html"
     },
     {
       "name": "reconnect-worker.js",
-      "path": "extension-store-updates/releases/0049/reconnect-worker.js",
+      "path": "extension-store-updates/releases/0050/reconnect-worker.js",
       "size": 7866,
       "sha256": "1b7aae7c0ed705675f63ca652f9e684157da3cbabd91b2f5af49b83d95738b79"
     },
     {
       "name": "review/relay.js",
-      "path": "extension-store-updates/releases/0049/review/relay.js",
+      "path": "extension-store-updates/releases/0050/review/relay.js",
       "size": 591,
       "sha256": "467331dd3ce7868dae72f7c69d0405db75a7b5603be0834c3db175fc192ad4d7"
     },
     {
       "name": "store/prepared-tabs-options.js",
-      "path": "extension-store-updates/releases/0049/store/prepared-tabs-options.js",
+      "path": "extension-store-updates/releases/0050/store/prepared-tabs-options.js",
       "size": 1848,
       "sha256": "dfd6daa2038caffbf1dbe8e5266496f2c9f512044fdd157bf43465bd61918922"
     },
     {
       "name": "store-lifecycle.js",
-      "path": "extension-store-updates/releases/0049/store-lifecycle.js",
+      "path": "extension-store-updates/releases/0050/store-lifecycle.js",
       "size": 3093,
       "sha256": "ae35668fab48667c662d663bb7e1bef985679d8ff0155af1f0cebd18eb524a96"
     },
     {
       "name": "store/coupang-ad-v230.js",
-      "path": "extension-store-updates/releases/0049/store/coupang-ad-v230.js",
+      "path": "extension-store-updates/releases/0050/store/coupang-ad-v230.js",
       "size": 9440,
       "sha256": "0ce9cb24e1f80092f7c050f05b9a1e24d019b5669ba7a44b4dcc95b070edf838"
     },
     {
       "name": "store/ads-worker.js",
-      "path": "extension-store-updates/releases/0049/store/ads-worker.js",
+      "path": "extension-store-updates/releases/0050/store/ads-worker.js",
       "size": 16996,
       "sha256": "ca60b937bc76fe942e0f7a19af181fdb28adc76c8e34735bc221cf843f190cd2"
     },
     {
       "name": "store/mobile-worker.js",
-      "path": "extension-store-updates/releases/0049/store/mobile-worker.js",
+      "path": "extension-store-updates/releases/0050/store/mobile-worker.js",
       "size": 13524,
       "sha256": "478da81738f1b335780c2df84912b4cb0ac63ba4262d80a3a55f12c9ca862461"
     },
     {
       "name": "store/status-ko-v231.js",
-      "path": "extension-store-updates/releases/0049/store/status-ko-v231.js",
+      "path": "extension-store-updates/releases/0050/store/status-ko-v231.js",
       "size": 7808,
       "sha256": "82d8ea2be3d015fecfe14ca69309f28272385a4a14b707a25972da8282f97e25"
     },
     {
       "name": "store/pc-report-v231.js",
-      "path": "extension-store-updates/releases/0049/store/pc-report-v231.js",
+      "path": "extension-store-updates/releases/0050/store/pc-report-v231.js",
       "size": 2625,
       "sha256": "fc7b56c002feac86797a91e53fe5d176c58789b4c0f7da1de10bc417ef04f4ff"
     },
     {
       "name": "store-lifecycle-v232.js",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v232.js",
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v232.js",
       "size": 3420,
       "sha256": "5e537eed87d7a15899ad2a628d151a191a4c2628b40313fd775f9122820c577f"
     },
     {
       "name": "store/maintenance-v232.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v232.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-v232.js",
       "size": 5119,
       "sha256": "bf9f82916a2e5dd5ad672b4aa070fa26bac4360c46af4773c9881fb58757bc25"
     },
     {
       "name": "store/maintenance-options-v232.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v232.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v232.js",
       "size": 1658,
       "sha256": "ca05942293b6dd25b39eeb0356449f3f0ce108550195815ca38672cb9c1b478e"
     },
     {
       "name": "background-v235.js",
-      "path": "extension-store-updates/releases/0049/background-v235.js",
+      "path": "extension-store-updates/releases/0050/background-v235.js",
       "size": 9021,
       "sha256": "6d36430a2d02ea0bf2ef5e36fcaea734b17bcb1197c7de2d3caf979c549b3c10"
     },
     {
       "name": "pilot-worker-v234.js",
-      "path": "extension-store-updates/releases/0049/pilot-worker-v234.js",
+      "path": "extension-store-updates/releases/0050/pilot-worker-v234.js",
       "size": 30539,
       "sha256": "b326ebbc9a818599179d45bbef0db5c9673c11dfb884bd8bb4a994275680301b"
     },
     {
       "name": "reconnect-worker-v235.js",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v235.js",
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v235.js",
       "size": 7871,
       "sha256": "d69bb415d40fb6ba39f08f8bc1b4c36989c64b14b156f37a67207e3f1efc2c77"
     },
     {
       "name": "review/auto-v235.js",
-      "path": "extension-store-updates/releases/0049/review/auto-v235.js",
+      "path": "extension-store-updates/releases/0050/review/auto-v235.js",
       "size": 9498,
       "sha256": "b3261416d1da3cb18df2d417a94ecb2aa444141232857a672d8668c5be0728e2"
     },
     {
       "name": "review/background-v235.js",
-      "path": "extension-store-updates/releases/0049/review/background-v235.js",
+      "path": "extension-store-updates/releases/0050/review/background-v235.js",
       "size": 13237,
       "sha256": "8dff7107024382af4d992e4a4de26a6ac9d0964611fa168187a6f5739830720c"
     },
     {
       "name": "store/coupang-ad-v234.js",
-      "path": "extension-store-updates/releases/0049/store/coupang-ad-v234.js",
+      "path": "extension-store-updates/releases/0050/store/coupang-ad-v234.js",
       "size": 9440,
       "sha256": "2f34b1a73ebd09a41271af75cd7177900d62dacc740b0ef29ecec1745b71a683"
     },
     {
       "name": "store/maintenance-options-v235.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v235.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v235.js",
       "size": 1756,
       "sha256": "335422455876fc47467cac1c6153951fcf0a024b52c7374c9e435876ca40908c"
     },
     {
       "name": "store/maintenance-v235.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v235.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-v235.js",
       "size": 5216,
       "sha256": "9852a918a86212ec5a23a3686a6cb612ff8ffebaacee43020e0ef9133531241c"
     },
     {
       "name": "store/review-worker-v234.js",
-      "path": "extension-store-updates/releases/0049/store/review-worker-v234.js",
+      "path": "extension-store-updates/releases/0050/store/review-worker-v234.js",
       "size": 14986,
       "sha256": "1fdee4b1b498ead40631246bfa86d00f7bc5e241ff4535f0b5609b96a2e43be9"
     },
     {
       "name": "store-lifecycle-v235.js",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v235.js",
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v235.js",
       "size": 4230,
       "sha256": "b63ed69f8428dcb7d4c34186fc51290c72e5a2b9a6fbb1d3aeda403325d977de"
     },
     {
       "name": "background-v234.js",
-      "path": "extension-store-updates/releases/0049/background-v234.js",
+      "path": "extension-store-updates/releases/0050/background-v234.js",
       "size": 9021,
       "sha256": "3fc9233f7a125d5e225760d4ac16060d1eb9dfe935800b52f785a42c7a060b53"
     },
     {
       "name": "reconnect-worker-v234.js",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v234.js",
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v234.js",
       "size": 7871,
       "sha256": "b80266899d636a256af5a9006ed18464f8b0fd410677b60d9a5dab2e4e5d62d1"
     },
     {
       "name": "review/auto-v234.js",
-      "path": "extension-store-updates/releases/0049/review/auto-v234.js",
+      "path": "extension-store-updates/releases/0050/review/auto-v234.js",
       "size": 7761,
       "sha256": "a8758dc89592cfe0308d8141fb9d9408f16e3fb4fbb68012f7b00c69a8298654"
     },
     {
       "name": "review/background-v234.js",
-      "path": "extension-store-updates/releases/0049/review/background-v234.js",
+      "path": "extension-store-updates/releases/0050/review/background-v234.js",
       "size": 13237,
       "sha256": "39b5cc5fea80c170fde31472be3128e69d1819166ea4df56d93b557ffdf59f37"
     },
     {
       "name": "store/maintenance-options-v234.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v234.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v234.js",
       "size": 1756,
       "sha256": "b4a6cc3f79bc8e0c70150de0489ccb52bb80159cb00fc5165ebe36b5a92efe53"
     },
     {
       "name": "store/maintenance-v234.js",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v234.js",
+      "path": "extension-store-updates/releases/0050/store/maintenance-v234.js",
       "size": 5216,
       "sha256": "589b289250123709d81f7a246e8907f6cf865f46e6eed2deed4217fb0797042d"
     },
     {
       "name": "store-lifecycle-v234.js",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v234.js",
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v234.js",
       "size": 4230,
       "sha256": "37047961e81e8e1ebf084a2bb13abdecdea289d4f6785ce00a40fd38ac5818b2"
     },
@@ -200,409 +200,409 @@
       "name": "reconnect-worker-v236.js",
       "size": 7871,
       "sha256": "8ef213ae45afdc68b2200cb6f8b91d41094f1ee2b5224e3ffeb9514ba4b488c3",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v236.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v236.js"
     },
     {
       "name": "background-v236.js",
       "size": 9021,
       "sha256": "a581cff3e5741b47091c65ac7e6cf889285242fd64e901167819324a8f5323b2",
-      "path": "extension-store-updates/releases/0049/background-v236.js"
+      "path": "extension-store-updates/releases/0050/background-v236.js"
     },
     {
       "name": "store-lifecycle-v236.js",
       "size": 4385,
       "sha256": "98ba1e09dc1f9c49c3e172b34bcb61ead6ec62dc3ff8d19eeba05d4bf166ad23",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v236.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v236.js"
     },
     {
       "name": "review/background-v236.js",
       "size": 13237,
       "sha256": "8066f8e60893a9c9e90b084bf989298d7dc53a154ff2e4c6298714e115468d80",
-      "path": "extension-store-updates/releases/0049/review/background-v236.js"
+      "path": "extension-store-updates/releases/0050/review/background-v236.js"
     },
     {
       "name": "store/review-worker-v236.js",
       "size": 15068,
       "sha256": "e499591a64180f9e13ea8ad4a6ff668a39ea7dff8843217ea30bb26a08c794f7",
-      "path": "extension-store-updates/releases/0049/store/review-worker-v236.js"
+      "path": "extension-store-updates/releases/0050/store/review-worker-v236.js"
     },
     {
       "name": "store/pc-report-v236.js",
       "size": 3087,
       "sha256": "8fd037fe7c497689a196e50c85cbc4680ccaab3fbc25f52cc07065c8e4287e37",
-      "path": "extension-store-updates/releases/0049/store/pc-report-v236.js"
+      "path": "extension-store-updates/releases/0050/store/pc-report-v236.js"
     },
     {
       "name": "store/maintenance-v236.js",
       "size": 5216,
       "sha256": "0fee11314587590f4e56b37382df16f6712994a5e12d035db9e92f6ec2ca05d7",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v236.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v236.js"
     },
     {
       "name": "store/maintenance-options-v236.js",
       "size": 1756,
       "sha256": "27865f450315bb1267b924a3967a79866ce21db7b592cf6fa87615363ffe7036",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v236.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v236.js"
     },
     {
       "name": "reconnect-worker-v237.js",
       "size": 7871,
       "sha256": "f9f355e4d255184bb5fa3fa50b91fbbd44cdc132f04923c0429d0d7f14e25af1",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v237.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v237.js"
     },
     {
       "name": "background-v237.js",
       "size": 9021,
       "sha256": "83b5c198f1cabe192657c1ec6b401c5eb0e772786923c4f6210af61e6e18df8c",
-      "path": "extension-store-updates/releases/0049/background-v237.js"
+      "path": "extension-store-updates/releases/0050/background-v237.js"
     },
     {
       "name": "store-lifecycle-v237.js",
       "size": 4428,
       "sha256": "d1c123e6e061769703bae63da91ff907e959867fdd23c7a18e26495d8df14800",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v237.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v237.js"
     },
     {
       "name": "review/background-v237.js",
       "size": 13335,
       "sha256": "3cf2bf1d13eda9aa908593ed8a7e9514f42f64e080bb10886c4e385072784a05",
-      "path": "extension-store-updates/releases/0049/review/background-v237.js"
+      "path": "extension-store-updates/releases/0050/review/background-v237.js"
     },
     {
       "name": "store/review-worker-v237.js",
       "size": 15098,
       "sha256": "701bf80e0fd1db98c7a0d01a371f697cdf7c78660f53084355250fe0cf7c4ef1",
-      "path": "extension-store-updates/releases/0049/store/review-worker-v237.js"
+      "path": "extension-store-updates/releases/0050/store/review-worker-v237.js"
     },
     {
       "name": "store/maintenance-v237.js",
       "size": 5216,
       "sha256": "f415e24e687e647ac7b5ba98cae9facfa7d686e844a9283f3301c64beeeac81c",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v237.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v237.js"
     },
     {
       "name": "store/maintenance-options-v237.js",
       "size": 1756,
       "sha256": "fa6e5cb0f1702182867befcc67ca345869b5dfefbbb632419b8ccfe93af2c04a",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v237.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v237.js"
     },
     {
       "name": "reconnect-worker-v238.js",
       "size": 7871,
       "sha256": "6d786e70e5ba0a78c35bd4fd2f36d84936593df3d349a2d5d79b5c1872b61989",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v238.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v238.js"
     },
     {
       "name": "background-v238.js",
       "size": 9021,
       "sha256": "1ad50fb1d2e5bfae87f11c42829c740d51749279f8684b990b3b9058eba3d7f9",
-      "path": "extension-store-updates/releases/0049/background-v238.js"
+      "path": "extension-store-updates/releases/0050/background-v238.js"
     },
     {
       "name": "store-lifecycle-v238.js",
       "size": 4587,
       "sha256": "bd0658977e6b5c9023accf5550c976f48bf5937f33074b4285298880ecda3089",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v238.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v238.js"
     },
     {
       "name": "store/maintenance-v238.js",
       "size": 5216,
       "sha256": "da4da0cfb025fee59e96e4bcd42cb189695cb38988d3590957326d36da0c774b",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v238.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v238.js"
     },
     {
       "name": "store/maintenance-options-v238.js",
       "size": 1756,
       "sha256": "ef086a94f84e2d765dcf8ef9b66c1d1ae8ab1246c5fbeeb758d890019913582c",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v238.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v238.js"
     },
     {
       "name": "review/background-v238.js",
       "size": 13373,
       "sha256": "b44bc9f384fb76f433d6183f91517a6459b2631ecd14d78441d235537e8fd376",
-      "path": "extension-store-updates/releases/0049/review/background-v238.js"
+      "path": "extension-store-updates/releases/0050/review/background-v238.js"
     },
     {
       "name": "store/review-worker-v238.js",
       "size": 25779,
       "sha256": "5babc384d3d3856174fcff188bbfcfb5e8d0b0ae984340d7f339020f343cdabe",
-      "path": "extension-store-updates/releases/0049/store/review-worker-v238.js"
+      "path": "extension-store-updates/releases/0050/store/review-worker-v238.js"
     },
     {
       "name": "review/auto-v238.js",
       "size": 10821,
       "sha256": "a2cfdbae4ace56c5cfab558da6d0e0aadbdb12d179b82fcb7c482096e03c282e",
-      "path": "extension-store-updates/releases/0049/review/auto-v238.js"
+      "path": "extension-store-updates/releases/0050/review/auto-v238.js"
     },
     {
       "name": "reconnect-worker-v239.js",
       "size": 7871,
       "sha256": "98b2646140a43715942a79f2b3242dd7711808a47f7be5d267f150575f6f4e73",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v239.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v239.js"
     },
     {
       "name": "background-v239.js",
       "size": 9021,
       "sha256": "3f30e3b00111e7f0d7d625626fc4f2c2e30130d7ca30c7dbede7afd76d926242",
-      "path": "extension-store-updates/releases/0049/background-v239.js"
+      "path": "extension-store-updates/releases/0050/background-v239.js"
     },
     {
       "name": "store-lifecycle-v239.js",
       "size": 4601,
       "sha256": "912a3041bee3854a4eb26e21cb79b62234e5bf1a6415b7aee50a625ce470e925",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v239.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v239.js"
     },
     {
       "name": "store/maintenance-v239.js",
       "size": 5216,
       "sha256": "47eb2852befc4b996bf20dad2209cd3c8fc641214b9eb119f59d2a8f6904dbec",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v239.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v239.js"
     },
     {
       "name": "store/maintenance-options-v239.js",
       "size": 1756,
       "sha256": "b3903d39f6aa7b02efbe75f0518f0a835904f98e674b646da516acb9f622dfb2",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v239.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v239.js"
     },
     {
       "name": "review/background-v239.js",
       "size": 13636,
       "sha256": "5b59c1ce9cf8e86891d08447a9c96bda08e88d6f3bc3fa2ab16f6564af12b13e",
-      "path": "extension-store-updates/releases/0049/review/background-v239.js"
+      "path": "extension-store-updates/releases/0050/review/background-v239.js"
     },
     {
       "name": "store/review-worker-v239.js",
       "size": 15138,
       "sha256": "73053a29cac5400ba30f3aa62fcae04b0de3b8bfc73973ecd2ed5abc65b4f1d1",
-      "path": "extension-store-updates/releases/0049/store/review-worker-v239.js"
+      "path": "extension-store-updates/releases/0050/store/review-worker-v239.js"
     },
     {
       "name": "store/baemin-bid-options-v240.js",
       "size": 1955,
       "sha256": "05378cac756e00ea62a8670571d1c65891d6a1960e41586f787c6dcc3bb573c9",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-options-v240.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-options-v240.js"
     },
     {
       "name": "store/baemin-bid-preview-v240.js",
       "size": 5064,
       "sha256": "a62ba38a9109a4b9c9e34f7a4ab133011cb2f88466abe7656d0c1ab74975bc32",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-preview-v240.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-preview-v240.js"
     },
     {
       "name": "background-v241.js",
       "size": 9021,
       "sha256": "320d2f835c98060ddb6bf00ee7b907c3ca59e22b7a7e1d35efb44704c593ceb4",
-      "path": "extension-store-updates/releases/0049/background-v241.js"
+      "path": "extension-store-updates/releases/0050/background-v241.js"
     },
     {
       "name": "reconnect-worker-v241.js",
       "size": 7871,
       "sha256": "fffeee8f8fc1ce0c76de116e6315a652afffb80bfcf27e2626d515431306cd35",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v241.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v241.js"
     },
     {
       "name": "review/background-v241.js",
       "size": 13636,
       "sha256": "ee5d8773560f5f49c2c4a6f97c0067ac3e040d44184a74efa233cc6cda171e9c",
-      "path": "extension-store-updates/releases/0049/review/background-v241.js"
+      "path": "extension-store-updates/releases/0050/review/background-v241.js"
     },
     {
       "name": "store-lifecycle-v241.js",
       "size": 5550,
       "sha256": "9c3d7032dc505aa82a4bf1a86f7be7c60430145bd72152d505e4489b9c833a00",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v241.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v241.js"
     },
     {
       "name": "store/maintenance-options-v241.js",
       "size": 1867,
       "sha256": "6f60e68c8fb0f628bbd36309b0027c5bd5c0cca651ae4c42e725fcfa97ee612c",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v241.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v241.js"
     },
     {
       "name": "store/maintenance-v241.js",
       "size": 5505,
       "sha256": "a9eb4e18fb1d158da245a87c5f00c541712f1320a5c2002ad79ec832f786348c",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v241.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v241.js"
     },
     {
       "name": "background-v242.js",
       "size": 9026,
       "sha256": "c65891572571fb9603519bd8a9305dc81f7eadff73f2b885463ecfa0fa6a73af",
-      "path": "extension-store-updates/releases/0049/background-v242.js"
+      "path": "extension-store-updates/releases/0050/background-v242.js"
     },
     {
       "name": "reconnect-worker-v242.js",
       "size": 7871,
       "sha256": "dbaabdb376c5114cea0d0d8bf31a3acd417794a6f03344d60871803f9798b06f",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v242.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v242.js"
     },
     {
       "name": "review/background-v242.js",
       "size": 13970,
       "sha256": "724d3d8f371cfa7597c3cdcb342ec70c2c2b8a7520223a087696754070917158",
-      "path": "extension-store-updates/releases/0049/review/background-v242.js"
+      "path": "extension-store-updates/releases/0050/review/background-v242.js"
     },
     {
       "name": "store-lifecycle-v242.js",
       "size": 5550,
       "sha256": "cb13fde4636eb809808848f8dfcf6629ee09bdfb2cf28d9abca3bea301fbbdfc",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v242.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v242.js"
     },
     {
       "name": "store/baemin-bid-observer-v242.js",
       "size": 3774,
       "sha256": "b9e9898e0722f098433ce4dcd67b87948e3a3bd974fa54873d85112aaff0db73",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-observer-v242.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-observer-v242.js"
     },
     {
       "name": "store/baemin-bid-status-v242.js",
       "size": 977,
       "sha256": "832b99301949188d69dff05eaaf86d83ab28e60de469f788d245776448627ba4",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-status-v242.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-status-v242.js"
     },
     {
       "name": "store/maintenance-options-v242.js",
       "size": 1867,
       "sha256": "ee89710e06ae6edf9fff9a19bd93696567b5f4363507aa5f9172f0b7f46f2d52",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v242.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v242.js"
     },
     {
       "name": "store/maintenance-v242.js",
       "size": 5505,
       "sha256": "2d830bcb4be220bfcc96794f6d868ab09f7453a5e667b87cea1677428b38ca63",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v242.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v242.js"
     },
     {
       "name": "background-v243.js",
       "size": 9021,
       "sha256": "5436d5347b6c89694d346970114d0f55c5a8c6511a8b2e8cbaff330c060e0d55",
-      "path": "extension-store-updates/releases/0049/background-v243.js"
+      "path": "extension-store-updates/releases/0050/background-v243.js"
     },
     {
       "name": "reconnect-worker-v243.js",
       "size": 7871,
       "sha256": "071ff2e780a55907aa8f18b30cd99c46fb5c711414faa78f25ae1fa1bb77a082",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v243.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v243.js"
     },
     {
       "name": "review/background-v243.js",
       "size": 13970,
       "sha256": "95f98573e4680a04da8b3fcde106a0eb5ec71255b8b651b84e48c2205b5bc47f",
-      "path": "extension-store-updates/releases/0049/review/background-v243.js"
+      "path": "extension-store-updates/releases/0050/review/background-v243.js"
     },
     {
       "name": "store-lifecycle-v243.js",
       "size": 5651,
       "sha256": "3d16f8ebb2fc6f33d5fbbef78c66637cfeadf551422cb5850124fa5988532e45",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v243.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v243.js"
     },
     {
       "name": "store/baemin-bid-auto-status-v243.js",
       "size": 1569,
       "sha256": "47fbe0694354175a5c3478ae92c492808b169fa6830d19d8c2ccee5ec0dcc8f8",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-auto-status-v243.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-auto-status-v243.js"
     },
     {
       "name": "store/baemin-bid-auto-v243.js",
       "size": 12201,
       "sha256": "a5e6fca33c1f3aa6125ba4751e1d179b8042fa78d48770a5e3fe461f7fa46cde",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-auto-v243.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-auto-v243.js"
     },
     {
       "name": "store/maintenance-options-v243.js",
       "size": 1867,
       "sha256": "e74d0bcb53373ecf8941c23b1766cb200253ee925173f64b076da61cdbf54a65",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v243.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v243.js"
     },
     {
       "name": "store/maintenance-v243.js",
       "size": 5505,
       "sha256": "b4c8b83f3d678b8c7822117beda339676ddce09ea1041b542d3a8e09ea01411d",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v243.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v243.js"
     },
     {
       "name": "background-v244.js",
-      "size": 9021,
-      "sha256": "f38c148ea5d784360eb8312d639c70c1fde28e9f5ca0af1d295ea14853b7e112",
-      "path": "extension-store-updates/releases/0049/background-v244.js"
+      "size": 9026,
+      "sha256": "fe28012e3e655741e0c438edd051bfa602830bca2a90718cfdfb7b6435874ab7",
+      "path": "extension-store-updates/releases/0050/background-v244.js"
     },
     {
       "name": "reconnect-worker-v244.js",
       "size": 7871,
       "sha256": "5eb4d75c2d9869e579fff9832b3b4b6014e062a4cb53b05fd5e2cbd24b650f62",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v244.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v244.js"
     },
     {
       "name": "review/background-v244.js",
-      "size": 13636,
-      "sha256": "961729ae4d32544679b2f6802ce4fdb815c1b6413db59c43d657bbd3f426588b",
-      "path": "extension-store-updates/releases/0049/review/background-v244.js"
+      "size": 13970,
+      "sha256": "fd4e95a2ee2975f46c419a00abad3da204916008c82113f11acfed09d3610356",
+      "path": "extension-store-updates/releases/0050/review/background-v244.js"
     },
     {
       "name": "store-lifecycle-v244.js",
-      "size": 5494,
-      "sha256": "f57a4c88c65d599b12b26729cb4d8ac04ddfb2fdc5baaa69b7c3db4981d80639",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v244.js"
+      "size": 5804,
+      "sha256": "75f4d1b54c7bb51f281c0d04942a63f0639c42d6cee0886707f9ebba9737ac13",
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v244.js"
     },
     {
       "name": "store/baemin-bid-auto-status-v244.js",
       "size": 1653,
       "sha256": "4c5f47b886dd42ceb4a310bd2603852a785eb56eaf622027b3592cfb790ea244",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-auto-status-v244.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-auto-status-v244.js"
     },
     {
       "name": "store/baemin-bid-auto-v244.js",
       "size": 19730,
       "sha256": "903270baf47eaed4aa4a12f6d48048ad39171ce955cb2ecfb19c1881712b5019",
-      "path": "extension-store-updates/releases/0049/store/baemin-bid-auto-v244.js"
+      "path": "extension-store-updates/releases/0050/store/baemin-bid-auto-v244.js"
     },
     {
       "name": "store/maintenance-options-v244.js",
       "size": 1867,
-      "sha256": "9edfc8cbad115ccba18cd181a523fdf5681331401b5b6c3dd5bcff2aba588f1d",
-      "path": "extension-store-updates/releases/0049/store/maintenance-options-v244.js"
+      "sha256": "fcd737387a0d8e860f01e4c2b53d82ef22c3b22cd53e1938aababb6de501aac7",
+      "path": "extension-store-updates/releases/0050/store/maintenance-options-v244.js"
     },
     {
       "name": "store/maintenance-v244.js",
       "size": 5505,
-      "sha256": "e0aa7567fd3ceafb9584b0d72ab53ea0d0b724bdb146da2052257872f565e07c",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v244.js"
+      "sha256": "73d1d9acdc8060935a11584f59d49d2d3b5537aa20818c641a6de0f85c9626f2",
+      "path": "extension-store-updates/releases/0050/store/maintenance-v244.js"
     },
     {
       "name": "store-lifecycle-v246.js",
       "size": 5494,
       "sha256": "eec169fab4aa168709c57a2d624a0c99ec26aa7e0f9bbf0d7edd09ac95b96690",
-      "path": "extension-store-updates/releases/0049/store-lifecycle-v246.js"
+      "path": "extension-store-updates/releases/0050/store-lifecycle-v246.js"
     },
     {
       "name": "reconnect-worker-v246.js",
       "size": 7871,
       "sha256": "929c4b0e55e1292e6836ffe4bb707e359e285b920ccfa1f7ec4905ca2cb5c8fd",
-      "path": "extension-store-updates/releases/0049/reconnect-worker-v246.js"
+      "path": "extension-store-updates/releases/0050/reconnect-worker-v246.js"
     },
     {
       "name": "background-v246.js",
       "size": 9026,
       "sha256": "280cc1e7873e34cb824ae50fe9ae07c58f95f0d6702644df1d1837ff8f4a579e",
-      "path": "extension-store-updates/releases/0049/background-v246.js"
+      "path": "extension-store-updates/releases/0050/background-v246.js"
     },
     {
       "name": "review/background-v246.js",
       "size": 13636,
       "sha256": "28a20955908c61ed1f40e5cc899b588617613f00c3946408d35be0dd762da045",
-      "path": "extension-store-updates/releases/0049/review/background-v246.js"
+      "path": "extension-store-updates/releases/0050/review/background-v246.js"
     },
     {
       "name": "store/maintenance-v246.js",
       "size": 5505,
       "sha256": "83d25db20c609f4b0a8ac5f092c8ad367da7aa90c5d964cd0475a952bf4e3591",
-      "path": "extension-store-updates/releases/0049/store/maintenance-v246.js"
+      "path": "extension-store-updates/releases/0050/store/maintenance-v246.js"
     },
     {
       "name": "store/mobile-worker-v246.js",
-      "size": 13524,
-      "sha256": "186b8a17bfe23b779757bfa41d39f4982eb06872f40ec8c2f0f2be364d23d0e6",
-      "path": "extension-store-updates/releases/0049/store/mobile-worker-v246.js"
+      "size": 19228,
+      "sha256": "0232233a3c5ee89137b0293c34f241f5cd08550f6effc57e911ea4f029c5e126",
+      "path": "extension-store-updates/releases/0050/store/mobile-worker-v246.js"
     }
   ]
 }
