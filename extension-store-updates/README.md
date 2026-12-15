@@ -1,0 +1,5 @@
+# Dedicated store PC update channel
+
+The V2.0.29 local bootstrap is installed once from the store supervisor package; this channel is independent of the office-PC `extension-updates` channel. Its initial manifest is a bootstrap marker only, not a downloadable release. Store clients at generation 29 ignore it; older clients cannot install from it.
+
+Future releases: stage the complete cumulative changed-file set versus V2.0.25 under a new immutable releases/NNNN/ directory. Include manifest.json, pilot-worker.js, pilot.html, reconnect-worker.js, review/relay.js, store/prepared-tabs-options.js, store-lifecycle.js, and every further changed runtime file. Preserve the store supervisor protocol and local-only loopback host permission. Publish the manifest last with pinned commit, exact SHA-256 and file sizes. Do not use this channel to change the Windows supervisor or to alter Chrome policies. Do not publish credentials, profile data or customer data. Do not publish a higher generation until the store package and collection flow have been tested on Windows. The office-PC channel is unchanged.
