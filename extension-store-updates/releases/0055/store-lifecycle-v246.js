@@ -1,5 +1,5 @@
 'use strict';
-importScripts('reconnect-worker-v246.js','store/coupang-ad-v234.js','store/status-ko-v231.js','store/pc-report-v236.js','store/maintenance-v246.js');
+importScripts('reconnect-worker-v244.js','store/coupang-ad-v234.js','store/status-ko-v231.js','store/pc-report-v236.js','store/maintenance-v244.js');
 try{importScripts('store/baemin-bid-observer-v242.js');}catch(e){console.warn('Optional bid observer unavailable',e?.name);}
 try{importScripts('store/baemin-bid-auto-v244.js');}catch(e){console.warn('Optional bid auto unavailable',e?.name);}
 async function ksBidSafeAuto243(){try{if(typeof ksBidAutoTick243==='function')await ksBidAutoTick243();}catch(e){console.warn('Optional bid auto failed',e?.name);}}
@@ -7,7 +7,7 @@ function ksBidAfter242(){try{if(typeof ksBidObserve242==='function')void ksBidOb
 function ksRuntimeChecks239(){
  const m=chrome.runtime.getManifest();
  return {
-  version:m.version==='2.0.46',
+  version:m.version==='2.0.55',
   worker:m.background.service_worker==='store-lifecycle-v246.js',
   coupang:typeof ksCpControl230==='function'&&ksCpControl230.toString().includes('shadowRoot'),
   reviewDays:typeof KS_BAEMIN_AUTO_REVIEW_DAYS236==='number'&&KS_BAEMIN_AUTO_REVIEW_DAYS236===2,
@@ -15,7 +15,10 @@ function ksRuntimeChecks239(){
   reviewScript:m.content_scripts.some(x=>x.js.includes('review/auto-v238.js')),
   reviewDiagnostics:typeof ksAutoReviewRead==='function'&&ksAutoReviewRead.toString().includes('diagnostics:r.diagnostics'),
   reviewCoverage:typeof ksReviewCoverage234==='function'&&typeof ksRunReviewSync==='function'&&ksRunReviewSync.toString().includes('ksReviewCoverage234'),
-  reviewBuild:globalThis.ksBaeminReviewBuild==='2.0.46',
+  cpReviewIncremental:typeof ksCpReviewScan249==='function'&&typeof ksCpReviewKnown249==='function',
+  reviewBuild:globalThis.ksBaeminReviewBuild==='2.0.50',
+  replySearch:typeof ksReplyOpenUnanswered255==='function'&&typeof ksReplyLocate254==='function'&&typeof ksReplyBatch254==='function'&&ksMobileRun.toString().includes('ksReplyBatch254')&&m.content_scripts.some(x=>x.js.includes('review/assist.js')),
+  mobileBuild:globalThis.ksMobileReplyBuild==='2.0.55',
   workerPath:self.location.pathname.endsWith('/store-lifecycle-v246.js')
  };
 }
@@ -61,7 +64,26 @@ pcTick=async function(){
  ksLifeTick=true;try{await ksMaintain232();const result=await ksLifeOriginalTick();await ksBidSafeAuto243();return result;}finally{ksLifeTick=false;void ksReportLocal232().catch(()=>{});ksBidAfter242();}
 };
 async function ksLifeMaintenance(){if(!ksRuntimeVerified239())return;const mode=await ksLifePoll();if(mode!=='drain'&&!pcBusy&&!ksLifeTick){await ksMaintain232();void ksReportLocal232().catch(()=>{});ksBidAfter242();}}
-async function ksLifeStart(){const verified=ksRuntimeVerified239();await chrome.storage.local.set({ks_runtime_v239:{version:chrome.runtime.getManifest().version,verified,checks:ksRuntimeChecks239(),at:Date.now()}});if(!verified)return;await chrome.alarms.create(KS_LIFE_ALARM,{periodInMinutes:0.5});await ksLifeMaintenance();}
+
+// Only recover a stale manifest once when the newly loaded worker can prove its own build.
+// Never reload during an active collection/approved reply or on an access restriction.
+let ksStaleRecovery255=false;
+async function ksRecoverStaleManifest255(checks){
+ if(ksStaleRecovery255)return false;
+ ksStaleRecovery255=true;
+ try{
+ const target='2.0.55',loaded=chrome.runtime.getManifest().version;
+ if(globalThis.ksMobileReplyBuild!==target||loaded===target&&checks.worker===true&&checks.workerPath===true||Object.entries(checks).some(([k,v])=>!['version','worker','workerPath'].includes(k)&&v!==true))return false;
+ if(!/^2\.0\.\d+$/.test(loaded)||Number(loaded.split('.')[2])>55)return false;
+ if(ksLifeTick||pcBusy||globalThis.ksMobileReplyBusy?.()||globalThis.ksBaeminReviewBusy?.()||ksCpStarting||await ksCpRead()||(await chrome.storage.session.get('bulk')).bulk?.active)return false;
+ const key='ks_stale_manifest_reload_v255',d=await chrome.storage.local.get(key);
+ if(d[key])return false;
+ await chrome.storage.local.set({[key]:{at:Date.now(),loaded,target}});
+ chrome.runtime.reload();return true;
+ }finally{ksStaleRecovery255=false;}
+}
+
+async function ksLifeStart(){const checks=ksRuntimeChecks239(),verified=Object.values(checks).every(Boolean);await chrome.storage.local.set({ks_runtime_v239:{version:chrome.runtime.getManifest().version,verified,checks,at:Date.now()}});if(!verified){await ksRecoverStaleManifest255(checks);return;}await chrome.alarms.create(KS_LIFE_ALARM,{periodInMinutes:0.5});await ksLifeMaintenance();}
 chrome.alarms.onAlarm.addListener(a=>{if(a.name===KS_LIFE_ALARM)void ksLifeMaintenance().catch(()=>{});});
 chrome.runtime.onStartup.addListener(()=>void ksLifeStart().catch(()=>{}));chrome.runtime.onInstalled.addListener(()=>void ksLifeStart().catch(()=>{}));
 void ksLifeStart().catch(()=>{});

@@ -20,7 +20,7 @@
     "default_title": "큰손닭강정 통합 수집기 (정산 화면에서 클릭)"
   },
   "background": {
-    "service_worker": "store-lifecycle-v244.js"
+    "service_worker": "store-lifecycle-v246.js"
   },
   "content_scripts": [
     {
