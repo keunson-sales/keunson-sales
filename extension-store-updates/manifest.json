@@ -2,7 +2,7 @@
   "schema": 1,
   "generation": 35,
   "version": "2.0.35",
-  "source_commit": "3698971e02f9b72bc0a3ba7e62cc886ca550d374",
+  "source_commit": "563d135bc95f99c0e388c2c3286e6cce6b29957f",
   "files": [
     {
       "name": "manifest.json",
@@ -153,6 +153,48 @@
       "path": "extension-store-updates/releases/0035/store-lifecycle-v235.js",
       "size": 4230,
       "sha256": "b63ed69f8428dcb7d4c34186fc51290c72e5a2b9a6fbb1d3aeda403325d977de"
+    },
+    {
+      "name": "background-v234.js",
+      "path": "extension-store-updates/releases/0035/background-v234.js",
+      "size": 9021,
+      "sha256": "3fc9233f7a125d5e225760d4ac16060d1eb9dfe935800b52f785a42c7a060b53"
+    },
+    {
+      "name": "reconnect-worker-v234.js",
+      "path": "extension-store-updates/releases/0035/reconnect-worker-v234.js",
+      "size": 7871,
+      "sha256": "b80266899d636a256af5a9006ed18464f8b0fd410677b60d9a5dab2e4e5d62d1"
+    },
+    {
+      "name": "review/auto-v234.js",
+      "path": "extension-store-updates/releases/0035/review/auto-v234.js",
+      "size": 7761,
+      "sha256": "a8758dc89592cfe0308d8141fb9d9408f16e3fb4fbb68012f7b00c69a8298654"
+    },
+    {
+      "name": "review/background-v234.js",
+      "path": "extension-store-updates/releases/0035/review/background-v234.js",
+      "size": 13237,
+      "sha256": "39b5cc5fea80c170fde31472be3128e69d1819166ea4df56d93b557ffdf59f37"
+    },
+    {
+      "name": "store/maintenance-options-v234.js",
+      "path": "extension-store-updates/releases/0035/store/maintenance-options-v234.js",
+      "size": 1756,
+      "sha256": "b4a6cc3f79bc8e0c70150de0489ccb52bb80159cb00fc5165ebe36b5a92efe53"
+    },
+    {
+      "name": "store/maintenance-v234.js",
+      "path": "extension-store-updates/releases/0035/store/maintenance-v234.js",
+      "size": 5216,
+      "sha256": "589b289250123709d81f7a246e8907f6cf865f46e6eed2deed4217fb0797042d"
+    },
+    {
+      "name": "store-lifecycle-v234.js",
+      "path": "extension-store-updates/releases/0035/store-lifecycle-v234.js",
+      "size": 4230,
+      "sha256": "37047961e81e8e1ebf084a2bb13abdecdea289d4f6785ce00a40fd38ac5818b2"
     }
   ]
 }
