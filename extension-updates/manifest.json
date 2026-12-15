@@ -1,14 +1,38 @@
 {
   "schema": 1,
-  "generation": 26,
-  "version": "2.0.26",
-  "source_commit": "2dbe72b1085b3358d12a3d7b88f5012573397e07",
+  "generation": 28,
+  "version": "2.0.28",
+  "source_commit": "a3474ae17abdee631047883ea37e834f252f864b",
   "files": [
     {
       "name": "manifest.json",
-      "path": "extension-updates/releases/0026/manifest.json",
-      "size": 2341,
-      "sha256": "0ff0b478cf5e2652a0fb998ad393646357a8d1494ca24f68d012d1eaaa1b8f99"
+      "path": "extension-updates/releases/0028/manifest.json",
+      "size": 2347,
+      "sha256": "b1c156b7876453a89ea8a9de9c8ee89bc56a6a1925a0f7431648a3193af4b3b1"
+    },
+    {
+      "name": "pilot.html",
+      "path": "extension-updates/releases/0028/pilot.html",
+      "size": 7535,
+      "sha256": "4f1d3a7ba6bab097aaa76b0200a7fc8ca22144d966901873893f7c80fcd03b85"
+    },
+    {
+      "name": "reconnect-worker.js",
+      "path": "extension-updates/releases/0028/reconnect-worker.js",
+      "size": 7854,
+      "sha256": "5a0c6c2f13c554eb0517df43c8b548363bbeef5e38a2cae443fc08f0a4d02d8c"
+    },
+    {
+      "name": "review/relay.js",
+      "path": "extension-updates/releases/0028/review/relay.js",
+      "size": 591,
+      "sha256": "467331dd3ce7868dae72f7c69d0405db75a7b5603be0834c3db175fc192ad4d7"
+    },
+    {
+      "name": "store/prepared-tabs-options.js",
+      "path": "extension-updates/releases/0028/store/prepared-tabs-options.js",
+      "size": 1848,
+      "sha256": "dfd6daa2038caffbf1dbe8e5266496f2c9f512044fdd157bf43465bd61918922"
     }
   ]
 }
