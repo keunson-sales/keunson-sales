@@ -3,16 +3,16 @@
 const root=document.getElementById('filesView');if(!root||document.getElementById('ksNaverWorkspace273'))return;
 const items=[
 ['매장 PC 장애 감시','watchdog','Supabase 독립 감시 5분 · 서버·PC 장애 분리 진단 · 내부 작업 자동 재시도. 전원·접근 제한은 직접 점검.'],
-['Supabase 자동 백업','backup','55개 업무 테이블 압축 저장·해시 검증. DB 스키마·인증·파일보관함 및 외부 복원은 별도.'],
-['정산 데이터 검증','settlement','최근 3일 POS와 플랫폼 정산 주문번호·금액 대조. 취소·부분취소는 추가 검토 대상.'],
-['매출 데이터 사전 집계','aggregation','10분 단위 POS 원본 시간대별 사전 집계. 공식 합산 매출과 별개.'],
-['광고 효율 분석','ads','수집 출처·기간·VAT별 광고 지표 및 관측 구간 광고비 집계. 중복 합산 금지.'],
-['매출 예측','forecast','전일까지 동일 요일 POS 중앙값 참고 예측과 기존 AI 예측 비교. 기존 최초 예측 유지.'],
+['Supabase 자동 백업','backup','55개 업무 테이블 압축·해시·격리 복구 검사. PostgreSQL 스키마·인증·파일보관함 및 운영 DB 복원은 별도.'],
+['정산 데이터 검증','settlement','최근 완료 3일, 30분마다 대조. 날짜 전체 미수집과 개별 주문 차이를 분리.'],
+['매출 데이터 사전 집계','aggregation','10분마다 저장 매출·조정 POS·포장·전화·재조리 통합 집계. 시간대별 상세는 POS 기준.'],
+['광고 효율 분석','ads','출처·기간·VAT별 관측값과 최근 28일 유효 광고 실적 비교. 중복 합산 금지.'],
+['매출 예측','forecast','과거 일별 저장 매출과 최근 통합 집계 기반 동일 요일 예측. 기존 AI 최초 예측 유지.'],
 ['재고·발주 예측','inventory','실재고 최근 기록·0재고·미입력·오래된 실사 확인. 사용량·발주 예측은 충분한 실사 필요.'],
-['이상 매출 감지','anomaly','동일 요일 같은 시각 POS 매출 중앙값 대비 70% 미만 경고 후보. 수집 누락 확인 필요.'],
+['이상 매출 감지','anomaly','조정 POS의 동일 요일·동일 시각 기준 비교. 평일 그룹 보조 지표는 참고용, 표본 부족 시 경고 보류.'],
 ['물류 기상특보 감시','logistics','기존 물류 대표 지점 예보 최신 여부·위험 신호 확인. 실제 특보 및 배송 여부와 별개.'],
 ['과거 데이터 보관','archive','월별 압축 스냅샷 3개 보관. 원본 삭제·DB 용량 절감은 복원 검증 전 수행하지 않음.'],
-['경영실적 자동 보고서','reports','일간·주간·월간 POS 참고 보고서. 공식 정산·손익은 기존 경영실적 유지.']
+['경영실적 자동 보고서','reports','전일까지 통합 매출 일·주·월 보고서. 기존 경영현황의 확정/추정 손익과 대조.']
 ];
 const n=(tag,t,cls)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(cls)x.className=cls;return x;};
 const filePanel=root.querySelector('section.panel');
@@ -79,17 +79,17 @@ const money=v=>v==null?'미확인':Number(v).toLocaleString('ko-KR')+'원';
 const count=v=>v==null?'미확인':Number(v).toLocaleString('ko-KR');
 function summarize(key,r){const x=r.result||{};
  if(r.state==='error')return '서버 실행 오류 · '+(x.code||'원인 확인 필요');
- if(r.state==='no_data')return '분석에 필요한 데이터 부족 · '+(x.source||'추가 자료 확인 필요');
+ if(r.state==='no_data'&&key!=='anomaly')return '분석에 필요한 데이터 부족 · '+(x.source||'추가 자료 확인 필요');
  if((key==='backup'||key==='archive')&&['collecting','waiting_backup'].includes(x.phase))return (key==='backup'?'분할 백업 진행 중':'백업 완료 대기')+' · '+count(x.tables)+'/'+count(x.total_tables)+'개 테이블 · '+count(x.rows)+'건'+(x.current_table?' · '+x.current_table:'');
- if(key==='backup'||key==='archive')return (x.filename||'압축 파일')+' · '+count(x.tables)+'개 테이블 / '+count(x.rows)+'건 · '+(Number(x.bytes)/1048576).toFixed(1)+'MiB · 읽기 및 해시 검증';
- if(key==='settlement')return '최근 3일 대조 '+count(x.days?.length)+'개 날짜·채널 · 검토 후보 '+count(x.review_candidates)+'건 (부분취소 등 포함 가능)';
- if(key==='aggregation')return '오늘 POS 참고 금액 '+money(x.gross)+' · '+count(x.orders)+'건 · '+count(x.hourly?.length)+'개 시간대·채널';
- if(key==='ads')return '광고 지표 '+count(x.campaigns?.length)+'개 · 광고비 관측 구간 '+count(x.observed_intervals?.length)+'개 · 출처별 구분';
- if(key==='forecast')return '동일 요일 POS 참고 예측 '+money(x.pos_reference)+' · 표본 '+count(x.samples)+'일 · 기존 AI 예측 '+count(x.existing_forecast?.length)+'개';
- if(key==='inventory')return '실사 '+count(x.measured)+' / '+count(x.items)+'개 · 0재고 '+count(x.zero_count)+'개 · 미입력 '+count(x.unmeasured)+'개 · 3일 초과 '+count(x.stale_names?.length)+'개';
- if(key==='anomaly')return '동일 요일 대비 '+(x.ratio_pct==null?'미확인':x.ratio_pct+'%')+' · '+(x.signal==='review'?'매출 감소 확인 필요':x.signal==='within_threshold'?'기준 범위':'비교 자료 부족')+' · 표본 '+count(x.samples)+'일';
+ if(key==='backup'||key==='archive')return (x.filename||'압축 파일')+' · '+count(x.tables)+'개 테이블 / '+count(x.rows)+'건 · '+(Number(x.bytes)/1048576).toFixed(1)+'MiB · 읽기 및 해시 검증'+(x.restore_check?.state==='verified'?'\n격리 복구 검사 '+count(x.restore_check.rows)+'건 · '+fmt(x.restore_check.checked_at):'');
+ if(key==='settlement')return '최근 3일 대조 '+count(x.days?.length)+'개 날짜·채널 · 개별 대조 후보 '+count(x.review_candidates)+'건'+(Array.isArray(x.missing_settlement_dates)?'\n날짜 단위 미수집 '+x.missing_settlement_dates.length+'일·채널 / '+count(x.missing_settlement_orders)+'건\n'+x.missing_settlement_dates.map(v=>v.sale_day+' '+(platforms[v.channel]||v.channel)+' '+count(v.orders)+'건').join('\n'):' (미수집 포함)');
+ if(key==='aggregation')return (x.basis_version===2?'오늘 통합 참고 매출 ':'오늘 POS 참고 금액 ')+money(x.gross)+' · '+count(x.orders)+'건'+(x.basis_version===2?'\n'+(x.channels||[]).map(v=>(platforms[v.channel]||v.channel)+' '+money(v.gross)+' / '+count(v.orders)+'건').join('\n'):'')+'\nPOS 시간대 자료 '+count(x.hourly?.length)+'개';
+ if(key==='ads')return '광고 지표 '+count(x.campaigns?.length)+'개 · 관측 구간 '+count(x.observed_intervals?.length)+'개\n'+(x.efficiency||[]).map(v=>(platforms[v.channel]||v.channel)+' '+count(v.days)+'일 · ROAS '+(v.roas_pct??'—')+'% · 주문당 '+money(v.cost_per_order)).join('\n');
+ if(key==='forecast')return '동일 요일 '+(x.basis_version===2?'통합':'POS')+' 참고 예측 '+money(x.integrated_reference??x.pos_reference)+' · 표본 '+count(x.samples)+'일 · 기존 AI 예측 '+count(x.existing_forecast?.length)+'개';
+ if(key==='inventory')return '실사 '+count(x.measured)+' / '+count(x.items)+'개 · 0재고 '+count(x.zero_count)+'개 · 미입력 '+count(x.unmeasured)+'개 · 3일 초과 '+count(x.stale_names?.length)+'개'+(x.missing_names?.length?'\n미입력: '+x.missing_names.join(', '):'')+(x.stale_names?.length?'\n실사 갱신: '+x.stale_names.join(', '):'');
+ if(key==='anomaly')return '동일 요일 대비 '+(x.ratio_pct==null?'미확인':x.ratio_pct+'%')+' · '+(x.signal==='review'?'매출 감소 확인 필요':x.signal==='within_threshold'?'기준 범위':'비교 자료 부족')+' · 표본 '+count(x.samples)+'일'+(x.reference_ratio_pct!=null?'\n동일 요일 참고 '+x.reference_ratio_pct+'%':'')+(x.peer_ratio_pct!=null?'\n요일군 참고 '+x.peer_ratio_pct+'% · '+count(x.peer_samples)+'일 (확정 경고 아님)':'');
  if(key==='logistics')return '예보 '+count(x.covered)+'/'+count(x.total)+'개 지점 · '+(x.fresh?'최신':'갱신 확인 필요')+' · 위험 신호 '+count(x.risks?.length)+'건';
- if(key==='reports')return '전일까지 POS 참고 · 일 '+money(x.daily?.gross)+' / 주 '+money(x.weekly?.gross)+' / 월 '+money(x.monthly?.gross);
+ if(key==='reports')return '전일까지 '+(x.basis_version===2?'통합 매출':'POS 참고')+' · 일 '+money(x.daily?.gross)+' / 주 '+money(x.weekly?.gross)+' / 월 '+money(x.monthly?.gross);
  return '실행 결과 저장';
 }
 function projectPresentation(key,r,stale){
@@ -99,21 +99,21 @@ function projectPresentation(key,r,stale){
  if(r.state==='error')return {label:x.recovery?.state==='retry_scheduled'?'복구 재시도 예정':x.recovery?.state==='manual_review'?'복구 실패 · 검토':'실행 오류',color:'nvErr',advice:''};
  if(stale)return review('갱신 확인','최근 실행 결과 갱신 필요');
  if((key==='backup'||key==='archive')&&['collecting','waiting_backup'].includes(x.phase))return {label:x.phase==='collecting'?'백업 진행 중':'백업 완료 대기',color:'nvMuted',advice:hasNumber(x.tables)?x.tables+'/'+(x.total_tables||55)+'개 테이블 처리':''};
- if((key==='backup'||key==='archive')&&x.phase==='verified'&&Number(x.tables)===55&&typeof x.sha256==='string'&&/^[a-f0-9]{64}$/i.test(x.sha256)&&hasNumber(x.bytes)&&Number(x.bytes)>0)return info('저장 검증 정상',key==='backup'?'전체 DB 복원 검증 별도':'월별 보관 완료 · 원본 유지');
- if(key==='settlement'&&['partial','ok'].includes(r.state)&&hasList(x.days)&&hasNumber(x.review_candidates))return info('대조 실행 정상',Number(x.review_candidates)>0?count(x.review_candidates)+'건 대조 필요':'최종 정산·취소 대조 별도');
- if(key==='aggregation'&&['partial','ok'].includes(r.state)&&Array.isArray(x.hourly)&&hasNumber(x.gross)&&hasNumber(x.orders))return info('집계 실행 정상','POS 기준 · 전체 채널 통합 검증 별도');
- if(key==='ads'&&['partial','ok'].includes(r.state)&&hasList(x.campaigns))return info('분석 실행 정상','시간대별 실제 수익성 보완 필요');
- if(key==='forecast'&&['partial','ok'].includes(r.state)&&(hasNumber(x.samples)||hasList(x.existing_forecast)))return info('예측 점검 정상',hasNumber(x.samples)&&Number(x.samples)<4?'동일 요일 비교 표본 '+count(x.samples)+'일 · 기존 AI 예측 유지':'공식 예측과 별도 참고 지표');
+ if((key==='backup'||key==='archive')&&x.phase==='verified'&&Number(x.tables)===55&&typeof x.sha256==='string'&&/^[a-f0-9]{64}$/i.test(x.sha256)&&hasNumber(x.bytes)&&Number(x.bytes)>0)return info(x.restore_check?.state==='verified'?'데이터 복구 검사 정상':'저장 검증 정상',x.restore_check?.state==='verified'?(key==='archive'?'월별 업무자료 복구 검사 완료':'업무자료 격리 복구 완료'):(key==='backup'?'격리 복구 검사 확인 전':'월별 보관 완료 · 원본 유지'));
+ if(key==='settlement'&&['partial','ok'].includes(r.state)&&hasList(x.days)&&hasNumber(x.review_candidates))return info('대조 실행 정상',[x.missing_settlement_dates?.length?'정산 미수집 '+x.missing_settlement_dates.length+'일·채널':'',Number(x.review_candidates)>0?'개별 '+count(x.review_candidates)+'건 확인':''].filter(Boolean).join(' · '));
+ if(key==='aggregation'&&['partial','ok'].includes(r.state)&&Array.isArray(x.hourly)&&hasNumber(x.gross)&&hasNumber(x.orders))return info('집계 실행 정상',x.basis_version===2?'통합 매출 · 기존 경영현황 대조':'POS 기준 · 통합 결과 확인 전');
+ if(key==='ads'&&['partial','ok'].includes(r.state)&&(hasList(x.campaigns)||hasList(x.efficiency)))return info('분석 실행 정상',hasList(x.efficiency)?'채널별 ROAS·주문당 광고비 분석 완료':'시간대별 실제 수익성 보완 필요');
+ if(key==='forecast'&&['partial','ok'].includes(r.state)&&(hasNumber(x.samples)||hasList(x.existing_forecast)))return info('예측 점검 정상',hasNumber(x.samples)&&Number(x.samples)<4?'동일 요일 비교 표본 '+count(x.samples)+'일 · 기존 AI 예측 유지':x.basis_version===2?'동일 요일 '+count(x.samples)+'일 확보 · AI 예측 유지':'공식 예측과 별도 참고 지표');
  if(key==='inventory'&&['partial','ok'].includes(r.state)&&hasNumber(x.items)&&hasNumber(x.measured)&&hasNumber(x.unmeasured))return info('재고 점검 정상',[Number(x.unmeasured)>0?count(x.unmeasured)+'개 미입력':'',x.stale_names?.length?count(x.stale_names.length)+'개 실사 재확인':''].filter(Boolean).join(' · ')||'소진량·발주 검증 별도');
- if(key==='anomaly'&&x.signal==='insufficient'&&hasNumber(x.samples)&&['no_data','partial','ok'].includes(r.state))return info('감지 점검 정상','비교 표본 '+count(x.samples)+'일 · 급감 판단 보류');
+ if(key==='anomaly'&&x.signal==='insufficient'&&hasNumber(x.samples)&&['no_data','partial','ok'].includes(r.state))return info('감지 점검 정상','동일 요일 '+count(x.samples)+'일'+(x.peer_samples>=4?' · 요일군 '+count(x.peer_samples)+'일 참고':'')+' · 확정 경고 보류');
  if(key==='anomaly'&&['partial','ok'].includes(r.state)&&['review','within_threshold'].includes(x.signal))return info('감지 점검 정상',x.signal==='review'?'매출 감소 후보 · 실제 수집 확인':'POS 참고 지표');
- if(key==='reports'&&['partial','ok'].includes(r.state)&&x.through&&(x.daily||x.weekly||x.monthly))return info('보고서 생성 정상','공식 정산·손익 대조 별도');
+ if(key==='reports'&&['partial','ok'].includes(r.state)&&x.through&&(x.daily||x.weekly||x.monthly))return info('보고서 생성 정상',x.basis_version===2?'통합 보고서 · 경영현황 대조':'공식 정산·손익 대조 별도');
  if(key==='logistics'&&r.state==='ok')return info('실행 정상',x.risks?.length?'예보 위험 신호 '+count(x.risks.length)+'건 확인 필요':'');
  if(r.state==='ok')return info('실행 정상');
  if(r.state==='no_data')return review('자료 부족','분석 자료 확인 필요');
  return review('검증 필요','실행 결과 범위 확인 필요');
 }
-function renderProjects(rows,error,watchdogOK,generation){
+function renderProjects(rows,error,watchdogOK,generation,owner){
  let ok=0,review=0,waiting=0,errors=0,advisories=0;const map=new Map((rows||[]).map(r=>[r.task,r]));
  for(const [i,[name,key,desc]] of items.entries()){
   const el=progressRows[i],pill=el.querySelector('.nvPill'),detail=el.querySelector('p'),advice=el.querySelector('.nvAdvice');advice.hidden=true;advice.textContent='';
@@ -125,6 +125,16 @@ function renderProjects(rows,error,watchdogOK,generation){
    const p=projectPresentation(key,r,age(r.checked_at)>limit);label=p.label;color=p.color;advisory=p.advice;
    body=summarize(key,r)+' · '+fmt(r.checked_at)+(r.result?.recovery?.state==='retry_scheduled'?'\n다음 복구 예정 '+fmt(r.result.recovery.retry_after):r.result?.recovery?.state==='retry_succeeded'?'\n자동 복구 후 결과 저장 확인':r.result?.recovery?.state==='manual_review'?'\n반복 실패: 직접 점검 필요':'')+'\n'+desc;
   }
+  if(key==='reports'&&r?.result?.basis_version===2&&color==='nvOk'&&owner){
+    const h=window.__homeTrendData,x=r.result,day=x.through,expected=x.monthly?.expected_days;
+    try{if(h?.owner===owner&&typeof h.actualPeriod==='function'&&day?.slice(0,7)===new Date(Date.now()).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}).slice(0,7)&&Number(h.year)===Number(day.slice(0,4))&&Number(h.month)===Number(day.slice(5,7))&&Number(expected)>0){
+      let covered=0;for(const [d,v] of h.dayMap||[])if(d.slice(0,7)===day.slice(0,7)&&d<=day&&Number(v.saleCount)>0)covered++;
+      const t=h.actualPeriod(day),a=t?.homeSales,b=x.monthly?.gross;if(covered>=expected&&a!=null&&b!=null&&Number.isFinite(Number(a))&&Number.isFinite(Number(b))){
+        const diff=Math.round(Number(a)-Number(b));advisory=diff===0?'경영현황 월매출 일치':'경영현황 월매출 차이 '+money(diff);body+='\n경영현황 전일까지 매출 '+money(a)+' · 차이 '+money(diff)+'\n기존 경영현황 잠정손익 '+money(t.homeDifference)+' (기존 계산 기준)';
+        if(diff!==0){label='집계 차이 확인';color='nvWarn';}
+      }
+    }}catch{}
+  }
   if(color==='nvOk')ok++;else if(color==='nvWarn')review++;else if(color==='nvErr')errors++;else waiting++;
   if(advisory){advice.textContent=advisory;advice.hidden=false;if(color==='nvOk')advisories++;}
   pill.textContent=label;pill.className='nvPill nvState '+color;el.dataset.tone=color;detail.textContent=body;detail.style.whiteSpace='pre-line';
@@ -134,7 +144,7 @@ function renderProjects(rows,error,watchdogOK,generation){
 let busy=false,last=0,seq=0;
 const visible=()=>!document.hidden&&!root.classList.contains('hidden')&&!document.getElementById('app')?.classList.contains('hidden');
 async function load(force=false){if(!visible()||busy||(!force&&Date.now()-last<300000))return;const db=window.__ksRealtimeClient||window.__ksSharedDb;if(!db)return;busy=true;refresh.disabled=true;const run=++seq;resetGroups();info.textContent='상태 조회 중';setMetric('server','미확인','최근 보고 조회 중');setMetric('pc','미확인','최근 연결 조회 중');setMetric('disk','미확인','서버 감시 결과 조회 중');try{const s=await db.auth.getSession(),uid=s.data?.session?.user?.id;if(s.error||!uid)throw Error('관리자 로그인 필요');const own=await db.rpc('store_owner_id');if(own.error||own.data!==uid)throw Error('매장 관리자 전용');let pc,cloud;const [w,projects,livePC]=await Promise.all([db.from('ks_naver_watchdog_v1').select('checked_at,snapshot').eq('user_id',uid).maybeSingle(),db.from('ks_naver_task_results_v1').select('task,checked_at,state,result').eq('user_id',uid).limit(11),db.from('ks_pc_transfer_pilot_v1').select('enabled,heartbeat_at,collector_status_at,collector_status').eq('owner_id',uid).eq('enabled',true).order('heartbeat_at',{ascending:false}).limit(2)]);const snap=w.data?.snapshot,stamp=w.data?.checked_at;const current=!!snap&&age(stamp)<=15;pc=livePC;if(current){cloud={data:snap.cloud||[],error:!snap.cloud_read_ok};}else{cloud=await db.from('ks_cloud_collection_status_v1').select('platform,task,reported_at,last_uploaded_at,last_success_at,state,error_code,collector_generation').eq('user_id',uid);}if(!visible()||run!==seq)return;
-const rs=snap?.server;if(!rs)setMetric('disk','미확인','최근 서버 자원 보고 없음','nvMuted');renderProjects(projects.data,projects.error,current&&rs?.generation>=28,rs?.generation);const health=projects.data?.find(x=>x.task==='recovery_monitor');if(health){const fresh=age(health.checked_at)<=15,rc=health.result||{};add('독립 장애 감시',!fresh?'갱신 확인':health.state==='ok'?'정상':health.state==='error'?'장애 감지':'검토 필요','최근 점검 '+fmt(health.checked_at)+' · 문제 '+(rc.error_count||0)+' / 검토 '+(rc.review_count||0),!fresh?'nvWarn':health.state==='ok'?'nvOk':health.state==='error'?'nvErr':'nvWarn');}add('서버 5분 감시',current?'보고 수신 확인':w.error?'조회 실패':'미보고·갱신 지연','최근 감시 '+fmt(stamp)+' · '+(rs?'Gen'+rs.generation:'Gen28 적용 확인 전'),current?'nvOk':w.error?'nvErr':'nvWarn');if(rs){const free=Number(rs.disk_free_mb),total=Number(rs.disk_total_mb),pct=total>0?Math.round((1-free/total)*100):0;add('서버 디스크',free<2048?'여유 공간 부족':'여유 '+(free/1024).toFixed(1)+'GiB','사용 '+pct+'% · 총 '+(total/1024).toFixed(1)+'GiB · '+fmt(stamp),!current?'nvWarn':free<1024?'nvErr':free<2048?'nvWarn':'nvOk');add('서버 메모리·타이머',current?'상태 확인':'이전 보고','가용 '+rs.memory_available_mb+'MiB / '+rs.memory_total_mb+'MiB · CPU 부하 '+rs.load_1m+' · runtime '+rs.runtime_timer+' · update '+rs.update_timer,!current?'nvWarn':rs.runtime_timer==='failed'||rs.update_timer==='failed'?'nvErr':rs.runtime_timer==='active'&&rs.update_timer==='active'?'nvOk':'nvWarn');}
+const rs=snap?.server;if(!rs)setMetric('disk','미확인','최근 서버 자원 보고 없음','nvMuted');renderProjects(projects.data,projects.error,current&&rs?.generation>=28,rs?.generation,uid);const health=projects.data?.find(x=>x.task==='recovery_monitor');if(health){const fresh=age(health.checked_at)<=15,rc=health.result||{};add('독립 장애 감시',!fresh?'갱신 확인':health.state==='ok'?'정상':health.state==='error'?'장애 감지':'검토 필요','최근 점검 '+fmt(health.checked_at)+' · 문제 '+(rc.error_count||0)+' / 검토 '+(rc.review_count||0),!fresh?'nvWarn':health.state==='ok'?'nvOk':health.state==='error'?'nvErr':'nvWarn');}add('서버 5분 감시',current?'보고 수신 확인':w.error?'조회 실패':'미보고·갱신 지연','최근 감시 '+fmt(stamp)+' · '+(rs?'Gen'+rs.generation:'Gen28 적용 확인 전'),current?'nvOk':w.error?'nvErr':'nvWarn');if(rs){const free=Number(rs.disk_free_mb),total=Number(rs.disk_total_mb),pct=total>0?Math.round((1-free/total)*100):0;add('서버 디스크',free<2048?'여유 공간 부족':'여유 '+(free/1024).toFixed(1)+'GiB','사용 '+pct+'% · 총 '+(total/1024).toFixed(1)+'GiB · '+fmt(stamp),!current?'nvWarn':free<1024?'nvErr':free<2048?'nvWarn':'nvOk');add('서버 메모리·타이머',current?'상태 확인':'이전 보고','가용 '+rs.memory_available_mb+'MiB / '+rs.memory_total_mb+'MiB · CPU 부하 '+rs.load_1m+' · runtime '+rs.runtime_timer+' · update '+rs.update_timer,!current?'nvWarn':rs.runtime_timer==='failed'||rs.update_timer==='failed'?'nvErr':rs.runtime_timer==='active'&&rs.update_timer==='active'?'nvOk':'nvWarn');}
 if(pc.error)add('매장 PC','조회 실패','PC 상태를 확인하지 못했습니다.','nvErr');else{const p=pc.data?.[0];const fresh=age(p?.heartbeat_at)<=7;add('매장 PC 연결',!p?'미확인':fresh?'연결 확인':'연결 확인 필요','최근 연결 '+fmt(p?.heartbeat_at)+' · 확장 버전 '+(p?.collector_status?.version||'미확인'),fresh?'nvOk':'nvWarn');if(p){const st=p.collector_status||{};for(const task of ['ads','reviews'])for(const [key,label] of Object.entries(platforms)){const r=st[task]?.[key];if(!r){add('PC '+label+' '+tasks[task],'미구성','수집 상태 보고 없음');continue;}const due=Date.parse(r.next_target||'');const success=Date.parse(r.last_success||'');const deadline=Number.isFinite(due)?due+5*60000:Number.isFinite(success)?success+15*60000:null;const verified=['DB_VERIFIED','DB_VERIFIED_PARTIAL'].includes(r.code);const overdue=deadline!==null&&Date.now()>deadline;const running=typeof r.code==='string'&&(/RUNNING|IN_PROGRESS/.test(r.code));let state,cls;if(!r.enabled){state='수집 중지';cls='nvMuted';}else if(running){state='수집 진행 중';cls='nvWarn';}else if(verified&&Number.isFinite(success)&&!overdue){state='수집 정상';cls='nvOk';}else if(verified&&overdue){state='수집 갱신 지연';cls='nvWarn';}else if(/ERROR|FAILED|FAILURE|RESTRICT|AUTH_REQUIRED|ACCESS_DENIED/i.test(String(r.code||''))){state='수집 오류';cls='nvErr';}else{state='확인 필요';cls='nvWarn';}add('PC '+label+' '+tasks[task],state,'최근 성공 '+fmt(r.last_success)+(Number.isFinite(due)&&r.enabled?' · 다음 예정 '+fmt(r.next_target):'')+' · '+(r.code==='DB_VERIFIED_PARTIAL'?'DB 부분 검증 완료 (DB_VERIFIED_PARTIAL)':String(r.code||'상태 미확인')),cls);}}}
 if(cloud.error)add('기존 직접 수집 이력','조회 실패','직접 수집 이력을 확인하지 못했습니다.','nvMuted','cloud');else{const rows=cloud.data||[],latest=rows.map(r=>r.reported_at).filter(Boolean).sort().at(-1);add('네이버 서버 상태 보고',age(latest)<=20?'최근 보고 확인':'보고 지연','최근 보고 '+fmt(latest)+' · 세대 '+(Math.max(0,...rows.map(r=>Number(r.collector_generation)||0))||'미확인'),age(latest)<=20?'nvOk':'nvWarn');for(const r of rows){const inactive=['paused','not_configured'].includes(r.state);const recent=age(r.last_uploaded_at)<=(r.task==='settlement'?1500:15);const ok=r.state==='ok'&&recent&&age(r.reported_at)<=20;const state=inactive?(r.state==='paused'?'중지':'미구성'):ok?'최근 저장 확인':r.state==='restricted'?'접근 제한':r.state==='error'?'오류':r.state==='running'?'실행 보고':'확인 필요';add('서버 '+(platforms[r.platform]||r.platform)+' '+(tasks[r.task]||r.task),state,'최근 저장 '+fmt(r.last_uploaded_at)+' · '+(r.error_code||r.state||'미확인'),'nvMuted','cloud');}}
 info.textContent='최근 조회 '+fmt(new Date().toISOString())+' · PC 실시간 DB / '+(current?'서버 감시 보고':'서버 기존 DB 보고');
