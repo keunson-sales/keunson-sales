@@ -1,0 +1,9 @@
+# Keunson Chrome extension update pilot
+
+This is a separate channel for the owner's existing unpacked extension, not the POS collector or website. Install the local Windows updater once against the exact V2.0.25 directory. It checks the channel hourly, and checks for a natural Chrome shutdown every five minutes and at Windows logon. It never terminates Chrome, changes Chrome policies, or touches profile/login data.
+
+The first release V2.0.26 changes only the manifest version to verify the update path. No collector fixes are included.
+
+Publishing: create a NEW immutable releases/NNNN directory; include every changed runtime file since V2.0.25 (even files reverted to their baseline), including manifest.json with version 2.0.NNNN. Commit the payload first. Record its exact SHA-256 and size for each file and the commit SHA, then update manifest.json in this directory last. Generation must increase. Clients refuse unexpected paths, local edits, additional permissions/hosts, and corrupted files. Do not publish credentials, user data or browser profiles. Clients fetch from raw.githubusercontent.com at the pinned commit. Repository write access is the trust boundary: hashes and HTTPS are integrity checks, NOT an independent publisher signature. Protect the repository with MFA and limited writers. The updater itself cannot be changed by this channel.
+
+Windows only: the task runs as the existing interactive Windows user. The update is staged while Chrome runs and applied only while all chrome.exe processes are closed. A directory backup is kept; swap failures recover on the next updater run. No runtime health rollback is claimed. A browser already running after logon may defer application until it closes again. Windows scheduler, installed extension version and actual portal functionality require an on-PC test. This channel does not start Chrome or implement collection auto-recovery.
