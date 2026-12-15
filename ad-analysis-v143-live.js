@@ -505,7 +505,7 @@ function renderLive143(m,which){
 }
 
 function ksBidValid144(rows){
- return Array.isArray(rows)&&rows.length===7&&rows.every(a=>Array.isArray(a)&&a.length<=48&&a.every(r=>r&&typeof r.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)&&typeof r.price==='string'&&/^[1-9]\d{0,5}$/.test(r.price))&&new Set(a.map(r=>r.time)).size===a.length);
+ return Array.isArray(rows)&&rows.length===7&&rows.every(a=>Array.isArray(a)&&a.length<=48&&a.every(r=>r&&typeof r.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)&&typeof r.price==='string'&&/^[1-9]\d{1,3}$/.test(r.price)&&Number(r.price)>=50&&Number(r.price)<=1000)&&new Set(a.map(r=>r.time)).size===a.length);
 }
 function ksBidNext144(rows,now=Date.now()){
  if(!ksBidValid144(rows))return null;
@@ -514,14 +514,14 @@ function ksBidNext144(rows,now=Date.now()){
  return null;
 }
 function renderBidDraft143(m){
- const sec=section('배민 입찰가 설정'),note=append(sec,'p','예약 일정 서버 저장 가능 · 실제 배민 입찰가 자동 변경은 아직 연결되지 않았습니다.','ka149note');note.style.color='#b45309';
+ const sec=section('배민 입찰가 설정'),note=append(sec,'p','예약 일정 저장 시 매장 PC V2.0.43 이상에서 실제 입찰가 변경을 실행합니다. 매장 PC 상태를 확인하세요.','ka149note');note.style.color='#b45309';
  const days=['월','화','수','목','금','토','일'],key='ksAdBidDraft143:'+m.strategyOwner,db=root.__ksSharedDb,owner=m.strategyOwner;
- const cards=append(sec,'div',null,'ka143metrics'),actual=liveMetric143(cards,'현재 확인 입찰가','조회 중…'),next=liveMetric143(cards,'다음 예정 입찰가','—'),mode=liveMetric143(cards,'자동 변경','미연동');
- const nextNote=append(next,'small','일정 입력 후 저장하세요.'),actualNote=append(actual,'small','광고 수집값');
+ const cards=append(sec,'div',null,'ka143metrics'),actual=liveMetric143(cards,'현재 확인 입찰가','조회 중…'),next=liveMetric143(cards,'다음 예정 입찰가','—'),mode=liveMetric143(cards,'자동 변경','확인 중');
+ const nextNote=append(next,'small','일정 입력 후 저장하세요.'),actualNote=append(actual,'small','광고 수집값'),modeNote=append(mode,'small','매장 PC 연결 확인 중');
  const tabs=append(sec,'div',null,'ka143days'),form=append(sec,'div'),status=append(sec,'p','서버 일정 조회 중…','ka149note'),summary=append(sec,'div');
  let current=(new Date(Date.now()+9*3600000).getUTCDay()+6)%7,rows=Array.from({length:7},()=>[]),revision=null,ready=false,busy=false,dirty=false;
  function statusText(t){status.textContent=t;}
- function updateNext(){const v=ksBidNext144(rows);next.querySelector('strong').textContent=v?liveMoney143(Number(v.price)):'—';nextNote.textContent=v?fmtDay(v.t)+' ('+days[v.day]+') '+v.time+(dirty?' · 저장 전':' · 실행 미연동'):'예약 없음';}
+ function updateNext(){const v=ksBidNext144(rows);next.querySelector('strong').textContent=v?liveMoney143(Number(v.price)):'—';nextNote.textContent=v?fmtDay(v.t)+' ('+days[v.day]+') '+v.time+(dirty?' · 저장 전':' · 서버 저장 일정'):'예약 없음';}
  function updateSummary(){summary.replaceChildren();append(summary,'h4','주간 예약 일정');for(let i=0;i<7;i++){const line=append(summary,'div',null,'ka144weekline');append(line,'b',days[i]);const items=append(line,'div');for(const r of rows[i].slice().sort((a,b)=>a.time.localeCompare(b.time))){append(items,'span',(r.time||'시간 미설정')+' · '+(r.price?liveMoney143(Number(r.price)):'입찰가 미설정'),'ka144slot')}if(!rows[i].length)append(items,'small','미설정','ka149note');}updateNext();}
  function edited(){dirty=true;statusText('저장 전 변경사항');updateSummary();}
  async function verifiedUser(){if(!db||!owner)throw Error('경영관리 로그인 필요');const a=await db.auth.getSession();if(a.error||a.data?.session?.user?.id!==owner)throw Error('로그인 계정 변경');}
@@ -531,21 +531,22 @@ function renderBidDraft143(m){
  else{rows=Array.from({length:7},()=>[]);revision=null;dirty=false;try{const v=JSON.parse(localStorage.getItem(key)||'null');if(ksBidValid144(v)){rows=v.map(a=>a.map(r=>({...r})));dirty=true;}}catch{}statusText(dirty?'기존 브라우저 초안을 가져왔습니다. 서버에 저장을 눌러주세요.':'저장된 일정 없음 · 시간대를 추가하세요.');}
  ready=true;
  }catch(e){if(sec.isConnected)statusText('서버 조회 실패 · '+e.message);}finally{busy=false;if(sec.isConnected)draw();}}
- async function save(){if(busy||!ready)return;if(!ksBidValid144(rows)){statusText('모든 요일의 시간·양의 정수 입찰가·중복 시간을 확인하세요. 실제 허용 입찰가 범위는 변경 화면 확인 후 적용합니다.');return}
+ async function save(){if(busy||!ready)return;if(!ksBidValid144(rows)){statusText('입찰가는 50~1,000원 정수이며 같은 요일에 시간이 중복될 수 없습니다.');return}
  busy=true;draw();statusText('서버 저장 중…');try{await verifiedUser();const schedule=rows.map(a=>a.slice().sort((x,y)=>x.time.localeCompare(y.time))),updated_at=new Date().toISOString();
  const patch={schedule,updated_at};const q=revision?await db.from('ks_baemin_bid_schedule_v1').update(patch).eq('user_id',owner).eq('updated_at',revision).select('schedule,updated_at').maybeSingle():await db.from('ks_baemin_bid_schedule_v1').insert({user_id:owner,...patch}).select('schedule,updated_at').maybeSingle();
  if(q.error)throw Error(q.error.message);if(!q.data||JSON.stringify(q.data.schedule.map(a=>a.map(r=>[r.time,r.price])))!==JSON.stringify(schedule.map(a=>a.map(r=>[r.time,r.price]))))throw Error('저장 확인 실패 또는 다른 기기에서 변경됨 · 서버 새로고침 후 확인');
- if(!sec.isConnected)return;revision=q.data.updated_at;rows=schedule;dirty=false;try{localStorage.removeItem(key)}catch{}statusText('서버 저장 및 대조 완료 · 다른 PC에서도 조회 가능 · 자동 변경 미연동');
+ if(!sec.isConnected)return;revision=q.data.updated_at;rows=schedule;dirty=false;try{localStorage.removeItem(key)}catch{}statusText('서버 저장 및 대조 완료 · 다음 예약부터 자동 변경 대상');
  }catch(e){if(sec.isConnected)statusText('저장 실패 · '+e.message);}finally{busy=false;if(sec.isConnected)draw();}}
  function draw(){tabs.replaceChildren();form.replaceChildren();days.forEach((d,i)=>{const b=append(tabs,'button',d,'ka150legend');b.type='button';b.setAttribute('aria-pressed',String(i===current));b.disabled=busy;b.onclick=()=>{current=i;draw()}});append(form,'h4',days[current]+'요일 변경 일정');
- for(const [i,r] of rows[current].entries()){const line=append(form,'div',null,'ka143bidrow');const time=append(line,'input');time.type='time';time.value=r.time;time.disabled=!ready||busy;time.setAttribute('aria-label','변경 시간');time.oninput=()=>{r.time=time.value;edited()};const price=append(line,'input');price.type='number';price.min='1';price.max='999999';price.step='1';price.value=r.price;price.disabled=!ready||busy;price.placeholder='입찰가(원)';price.setAttribute('aria-label','입찰가 원');price.oninput=()=>{r.price=price.value;edited()};const del=append(line,'button','삭제','ka150legend');del.type='button';del.disabled=!ready||busy;del.onclick=()=>{rows[current].splice(i,1);edited();draw()}}
+ for(const [i,r] of rows[current].entries()){const line=append(form,'div',null,'ka143bidrow');const time=append(line,'input');time.type='time';time.value=r.time;time.disabled=!ready||busy;time.setAttribute('aria-label','변경 시간');time.oninput=()=>{r.time=time.value;edited()};const price=append(line,'input');price.type='number';price.min='50';price.max='1000';price.step='1';price.value=r.price;price.disabled=!ready||busy;price.placeholder='입찰가(원)';price.setAttribute('aria-label','입찰가 원');price.oninput=()=>{r.price=price.value;edited()};const del=append(line,'button','삭제','ka150legend');del.type='button';del.disabled=!ready||busy;del.onclick=()=>{rows[current].splice(i,1);edited();draw()}}
  const ctl=append(form,'div',null,'ka149controls'),add=append(ctl,'button','시간대 추가','ka150legend');add.type='button';add.disabled=!ready||busy;add.onclick=()=>{if(rows[current].length>=48)return;rows[current].push({time:'',price:''});edited();draw()};
  const copy=append(ctl,'button','다른 요일에 복사','ka150legend');copy.type='button';copy.disabled=!ready||busy;copy.onclick=()=>{if(!confirm('현재 '+days[current]+'요일 일정을 나머지 6개 요일에 복사할까요?'))return;rows=days.map(()=>rows[current].map(r=>({...r})));edited();draw()};
  const sv=append(ctl,'button','예약 일정 저장');sv.type='button';sv.disabled=!ready||busy;sv.onclick=save;const rf=append(ctl,'button','서버 새로고침','ka150legend');rf.type='button';rf.disabled=busy;rf.onclick=reload;updateSummary();
  }
  draw();void reload();
+ (async()=>{try{await verifiedUser();const q=await db.from('ks_pc_transfer_pilot_v1').select('collector_status,collector_status_at').eq('owner_id',owner).not('collector_status','is',null).order('collector_status_at',{ascending:false}).limit(5);if(q.error)throw Error(q.error.message);if(!sec.isConnected)return;const row=q.data?.find(x=>String(x.collector_status?.runtime_build||'').split('.').map(Number)[2]>=43&&String(x.collector_status?.runtime_build||'').startsWith('2.0.'))||q.data?.[0],st=row?.collector_status,job=st?.bid_auto,online=!!row&&Date.now()-Date.parse(row.collector_status_at)<15*60000,version=String(st?.runtime_build||''),supported=/^2\.0\.\d+$/.test(version)&&Number(version.split('.')[2])>=43,labels={NO_SCHEDULE:'예약 없음',WAIT_NEXT_SLOT:'다음 예약 대기',CHECKING:'변경 준비',SUBMITTING:'적용 확인 중',APPLIED_VERIFIED:'변경 검증 완료',ALREADY_MATCHED:'입찰가 일치',FAILED_NO_WRITE:'변경 전 중단',UNCERTAIN:'결과 미확인',REVIEWED:'다음 예약 대기'};mode.querySelector('strong').textContent=!online?'PC 연결 확인':!supported?'업데이트 대기':job?.blocked?'자동 변경 중지':'자동 변경 준비';modeNote.textContent=(version?'V'+version+' · ':'')+(job?labels[job.code]||'상태 확인 필요':'예약 실행 대기')+(job?.error?' · '+job.error:'');if(job?.code==='APPLIED_VERIFIED'&&job?.current!=null)modeNote.textContent+=' · '+liveMoney143(job.current);if(online&&supported&&!job?.blocked)note.style.color='var(--ks-muted,#64748b)';}catch(e){if(sec.isConnected){mode.querySelector('strong').textContent='상태 조회 실패';modeNote.textContent='매장 PC 연결 확인 필요';}}})();
  (async()=>{try{await verifiedUser();const q=await db.from('ks_cloud_ad_observations_v1').select('cpc,observed_at').eq('user_id',owner).eq('platform','baemin').eq('campaign_key','13711143').order('observed_at',{ascending:false}).limit(1);if(q.error)throw Error(q.error.message);if(!sec.isConnected)return;const r=q.data?.[0];actual.querySelector('strong').textContent=liveMoney143(num(r?.cpc));actualNote.textContent=r?fmtDay(Date.parse(r.observed_at))+' '+liveClock143(r.observed_at)+' 수집':'수집 기록 없음';}catch{if(sec.isConnected){actual.querySelector('strong').textContent='—';actualNote.textContent='조회 실패'}}})();
- append(sec,'p','월~일, 한국시간 기준. 일정 저장은 광고비·예산을 변경하지 않습니다. 자동 실행과 실제 입찰가 재확인은 배민 변경 화면 및 지원 방식 확인 후 연결합니다.','ka149note');
+ append(sec,'p','월~일 한국시간 기준. 저장 이후 도래하는 예약만 실행하며 기존 수집 우선으로 최대 15분 이내 시도합니다. 월 예산·광고 모드는 변경하지 않습니다. 모든 일정을 삭제하고 저장하면 신규 예약 변경이 중지됩니다.','ka149note');
 }
 
 function paint(){if(!host||document.getElementById('app')?.dataset.ksSalesMode61!=='ads')return;closeHelp();if(liveTimer143){clearTimeout(liveTimer143);liveTimer143=null}host.replaceChildren(adFilterSlot216);adFilterSlot216.style.display=platform==='all'||platform==='schedule'?'none':'';if(!model){append(host,'p','광고 데이터 조회 중…','ka149note');return}const m=model={...rawModel,channel:platform},rows=m.rows.filter(r=>keys.includes(r.channel)&&r.sale_date>=m.from&&r.sale_date<=m.to&&r.sale_date<m.today&&(m.channel==='all'||r.channel===m.channel)),a=metrics(rows),ev=events(m).filter(e=>e.date>=m.from&&e.date<=m.to),expected=Math.max(0,Math.round((Date.parse(m.to)-Date.parse(m.from))/86400000)+1)*(m.channel==='all'?3:1);
