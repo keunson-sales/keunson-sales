@@ -22,4 +22,11 @@ assert.equal(preview(schedule,portal,at('2026-12-14T00:00:00')).code,'ALREADY_MA
 assert.equal(preview(schedule,portal,at('2026-12-14T17:00:00')).code,'DRY_RUN_CHANGE_REQUIRED');
 assert.throws(()=>preview(schedule,{...portal,mode:'smart'}),/PORTAL_UNVERIFIED/);
 assert.throws(()=>preview(schedule,{...portal,campaign:'other'}),/PORTAL_UNVERIFIED/);
+
+const weekly=Array.from({length:7},()=>[]);
+weekly[0]=[{time:'17:00',price:'540'}];
+assert.equal(due(weekly,at('2026-12-14T16:59:00')).at,at('2026-12-07T17:00:00'));
+assert.equal(due(weekly,at('2026-12-14T17:00:00')).at,at('2026-12-14T17:00:00'));
+const leadingZero=structuredClone(weekly);leadingZero[0][0].price='050';
+assert.throws(()=>validate(leadingZero),/SCHEDULE_PRICE/);
 console.log('Baemin bid preview pure logic tests passed');
