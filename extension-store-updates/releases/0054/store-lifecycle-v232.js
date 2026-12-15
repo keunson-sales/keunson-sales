@@ -1,0 +1,46 @@
+'use strict';
+importScripts('reconnect-worker.js','store/coupang-ad-v230.js','store/status-ko-v231.js','store/pc-report-v231.js','store/maintenance-v232.js');
+// Local supervisor only: no portal requests, no credentials, no remote control commands.
+const KS_LOCAL_URL='http://127.0.0.1:17386';
+const KS_LIFE_ALARM='ks_store_lifecycle_v2';
+let ksLifeCheck=null,ksLifeTick=false,ksLifeDrainUntil=0;
+async function ksLifeRequest(path,body){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),1500);
+ try{
+  const r=await fetch(KS_LOCAL_URL+path,{method:body?'POST':'GET',headers:{'X-Keunson-Extension':chrome.runtime.id,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:c.signal,cache:'no-store',credentials:'omit'});
+  if(!r.ok)throw Error('LOCAL_CONTROL_UNAVAILABLE');return await r.json();
+ }finally{clearTimeout(timer);}
+}
+function ksLifeAllowed(url){try{const u=new URL(url);return (u.origin==='https://keunson-sales.github.io'&&u.pathname.startsWith('/keunson-sales/'))||['https://self.baemin.com','https://store.coupangeats.com','https://ceo.yogiyo.co.kr'].includes(u.origin)||(u.protocol==='chrome-extension:'&&u.hostname===chrome.runtime.id)||['about:blank','chrome://newtab/'].includes(url);}catch{return false;}}
+async function ksLifeSnapshot(){
+ const w=await chrome.windows.getAll({populate:true});
+ const busy=ksLifeTick||pcBusy||!!globalThis.ksBaeminReviewBusy?.()||ksCpStarting||!!(await ksCpRead())||!!(await chrome.storage.session.get('bulk')).bulk?.active;
+ const cfg=(await chrome.storage.local.get(PC_CONFIG))[PC_CONFIG];
+ const dashboard=!!(await pcTab());
+ const safe=w.length>0&&w.every(x=>x.type==='normal'&&x.state==='minimized'&&!x.focused&&Array.isArray(x.tabs)&&x.tabs.every(t=>ksLifeAllowed(t.url||t.pendingUrl||'')));
+ return {version:chrome.runtime.getManifest().version,busy,safe,dashboard,enabled:cfg?.enabled===true};
+}
+async function ksLifePoll(){
+ if(ksLifeCheck)return ksLifeCheck;
+ ksLifeCheck=(async()=>{
+  try{
+   const c=await ksLifeRequest('/control');if(!['run','drain'].includes(c.mode)||typeof c.nonce!=='string')return 'run';
+   if(c.mode==='drain')ksLifeDrainUntil=Date.now()+120000;else ksLifeDrainUntil=0;
+   try{await ksLifeRequest('/status',{...await ksLifeSnapshot(),nonce:c.nonce});}catch{}
+   return c.mode;
+  }catch{return Date.now()<ksLifeDrainUntil?'drain':'run';}
+ })();
+ try{return await ksLifeCheck;}finally{ksLifeCheck=null;}
+}
+const ksLifeOriginalTick=pcTick;
+pcTick=async function(){
+ if(ksLifeTick||pcBusy)return;
+ // A separate alarm can report busy while a scheduled read/write is running.
+ const mode=await ksLifePoll();if(mode==='drain'||ksLifeTick||pcBusy)return;
+ ksLifeTick=true;try{await ksMaintain232();return await ksLifeOriginalTick();}finally{ksLifeTick=false;void ksReportLocal232().catch(()=>{});}
+};
+async function ksLifeMaintenance(){const mode=await ksLifePoll();if(mode!=='drain'&&!pcBusy&&!ksLifeTick){await ksMaintain232();void ksReportLocal232().catch(()=>{});}}
+async function ksLifeStart(){await chrome.alarms.create(KS_LIFE_ALARM,{periodInMinutes:0.5});await ksLifeMaintenance();}
+chrome.alarms.onAlarm.addListener(a=>{if(a.name===KS_LIFE_ALARM)void ksLifeMaintenance().catch(()=>{});});
+chrome.runtime.onStartup.addListener(()=>void ksLifeStart().catch(()=>{}));chrome.runtime.onInstalled.addListener(()=>void ksLifeStart().catch(()=>{}));
+void ksLifeStart().catch(()=>{});
