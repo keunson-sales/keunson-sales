@@ -79,6 +79,7 @@ const count=v=>v==null?'미확인':Number(v).toLocaleString('ko-KR');
 function summarize(key,r){const x=r.result||{};
  if(r.state==='error')return '서버 실행 오류 · '+(x.code||'원인 확인 필요');
  if(r.state==='no_data')return '분석에 필요한 데이터 부족 · '+(x.source||'추가 자료 확인 필요');
+ if((key==='backup'||key==='archive')&&['collecting','waiting_backup'].includes(x.phase))return (key==='backup'?'분할 백업 진행 중':'백업 완료 대기')+' · '+count(x.tables)+'/'+count(x.total_tables)+'개 테이블 · '+count(x.rows)+'건'+(x.current_table?' · '+x.current_table:'');
  if(key==='backup'||key==='archive')return (x.filename||'압축 파일')+' · '+count(x.tables)+'개 테이블 / '+count(x.rows)+'건 · '+(Number(x.bytes)/1048576).toFixed(1)+'MiB · 읽기 및 해시 검증';
  if(key==='settlement')return '최근 3일 대조 '+count(x.days?.length)+'개 날짜·채널 · 검토 후보 '+count(x.review_candidates)+'건 (부분취소 등 포함 가능)';
  if(key==='aggregation')return '오늘 POS 참고 금액 '+money(x.gross)+' · '+count(x.orders)+'건 · '+count(x.hourly?.length)+'개 시간대·채널';
@@ -104,7 +105,7 @@ function renderProjects(rows,error,watchdogOK){
    if(r.state==='error'){label='실행 오류';color='nvErr';errors++;}
    else if(stale){label='갱신 확인';color='nvWarn';other++;}
    else if(r.state==='ok'){label='실행 정상';color='nvOk';ok++;}
-   else if(r.state==='partial'){label='부분 실행 · 검토';color='nvWarn';partial++;}
+   else if(r.state==='partial'){label=r.result?.phase==='collecting'?'백업 진행 중':r.result?.phase==='waiting_backup'?'백업 완료 대기':r.result?.phase==='verified'?'저장 검증 완료':'부분 실행 · 검토';color='nvWarn';partial++;}
    else{label='자료 부족';color='nvWarn';other++;}
    body=summarize(key,r)+' · '+fmt(r.checked_at)+'\n'+desc;
   }
