@@ -1,0 +1,105 @@
+'use strict';
+globalThis.ksMobileReplyBuild='2.0.47';
+const KS_MOBILE_ENABLE='ks_store_mobile_enabled_v205',KS_MOBILE_STATUS='ks_store_mobile_status_v205';
+const KS_MOBILE_ROUTES={baemin:'https://self.baemin.com/shops/14900649/reviews',coupang:'https://store.coupangeats.com/merchant/management/reviews'};
+function ksValidateJob(j){const patterns={baemin:/^\d{5,30}$/,coupang:/^1008661:\d{4}-\d{2}-\d{2}:[A-Z0-9]+:\d{4}-\d{2}-\d{2}$/};if(!j||!pcValidId(j.request_id)||!Object.hasOwn(patterns,j.platform)||j.action!=='register'||j.approved!==true||!Array.isArray(j.items)||!j.items.length||j.items.length>20||new Set(j.items.map(x=>x.id)).size!==j.items.length||j.items.some(x=>!patterns[j.platform].test(x.id)||typeof x.text!=='string'||!x.text.trim()||x.text.length>(j.platform==='baemin'?5000:300)||x.text.includes('[사장님 확인 필요]')))throw Error('승인 작업 형식 오류');}
+
+function ksReplyLocate245(id,reset){
+ if(location.origin!=='https://self.baemin.com'||location.pathname.replace(/\/$/,'')!=='/shops/14900649/reviews')throw Error('REVIEW_ORIGIN');
+ const body=document.body,t=body?.innerText||'';
+ if(!body||document.querySelector('input[type=password]')||/비정상\s*동작|접속이 제한|이용이 제한|과도한 요청|Access Denied|Too Many Requests|Forbidden|10057/i.test(t))throw Error('PORTAL_RESTRICTED_OR_LOGIN');
+ const idsOf=s=>[...new Set([...String(s||'').matchAll(/리뷰번호\s*[:：]?\s*(\d{8,})(?!\d)/g)].map(x=>x[1]))];
+ const buttonOK=b=>!b.disabled&&b.getClientRects().length>0&&/^사장님\s*댓글\s*(등록|작성)하기$/.test((b.innerText||b.textContent||'').trim());
+ const buttons=[...document.querySelectorAll('button')].filter(buttonOK);
+ const hits=[];
+ for(const b of buttons){
+  for(let p=b.parentElement,k=1;p&&p!==body&&k<=16;p=p.parentElement,k++){
+   const ids=idsOf(p.innerText);
+   if(!ids.length)continue;
+   if(ids.length!==1||ids[0]!==id)break;
+   const own=[...p.querySelectorAll('button')].filter(buttonOK);
+   if(own.length===1&&own[0]===b)hits.push(b);
+   break;
+  }
+ }
+ const marks=idsOf(t);
+ const boxes=[...document.querySelectorAll('main,section,div')].filter(e=>e.clientHeight>200&&e.scrollHeight>e.clientHeight+50&&/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.getClientRects().length&&/리뷰번호/.test(e.innerText||''));
+ const scroll=boxes.sort((a,b)=>b.clientHeight-a.clientHeight)[0]||document.scrollingElement;
+ const info={markers:marks.length,unanswered:buttons.length,targetVisible:marks.includes(id),target:scroll===document.scrollingElement?'root':'reviews',visibility:document.visibilityState};
+ if(hits.length>1)return {...info,found:false,ambiguous:true};
+ if(hits.length===1){hits[0].scrollIntoView({block:'center',behavior:'instant'});return {...info,found:true};}
+ if(!scroll)throw Error('REVIEW_SCROLL_UNAVAILABLE');
+ if(reset)scroll.scrollTop=0;else scroll.scrollTop=Math.min(Math.max(0,scroll.scrollHeight-scroll.clientHeight),scroll.scrollTop+Math.max(200,Math.floor(scroll.clientHeight*.85)));
+ return {...info,found:false,top:scroll.scrollTop,height:scroll.scrollHeight,client:scroll.clientHeight};
+}
+async function ksReplySeek245(tab,id){
+ let old=null,idle=0,last=null;
+ for(let n=0;n<28;n++){
+  await pcWindowGuard(tab);
+  const g=await chrome.tabs.sendMessage(tab.id,{type:'reviewGuard'});if(g?.ok!==true)throw Error('REVIEW_GUARD');
+  const r=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},func:ksReplyLocate245,args:[id,n===0]});
+  const x=r?.[0]?.result;if(!x)throw Error('REVIEW_LOCATE_UNVERIFIED');last=x;
+  if(x.found)return {found:true};
+  if(x.ambiguous)return {found:false,detail:'중복 대상 카드'};
+  idle=old&&x.top===old.top&&x.height===old.height&&x.markers===old.markers&&x.unanswered===old.unanswered?idle+1:0;old=x;
+  if(idle>=3&&x.markers>0)break;
+  await ksDelay(x.markers===0||x.top+x.client>=x.height-5?2200:1100);
+ }
+ return {found:false,detail:'리뷰 '+(last?.markers??0)+'건 · 미답변 버튼 '+(last?.unanswered??0)+'개 · 대상번호 '+(last?.targetVisible?'있음':'없음')+' · '+(last?.target||'unknown')+' · '+(last?.visibility||'unknown')};
+}
+async function ksReplyBatch245(tab,job){
+ const verified=[],skipped=[];let clicked=0,phase='DONE',error='',uncertain=false;
+ for(const item of job.items){
+  if(Date.parse(job.expires_at)<=Date.now()){phase='EXPIRED_BEFORE_CLICK';skipped.push(item.id);break;}
+  try{const located=await ksReplySeek245(tab,item.id);if(!located.found){skipped.push(item.id);phase='LOCATE_REVIEW';error='대상 리뷰 카드 미확인 · '+located.detail;continue;}}
+  catch(e){phase='LOCATE_GUARD';error=String(e?.message||'REVIEW_GUARD');uncertain=true;break;}
+  try{
+   await pcWindowGuard(tab);
+   const r=await chrome.tabs.sendMessage(tab.id,{type:'KS_STORE_APPROVED_REGISTER',items:[item],expires_at:job.expires_at});
+   if(!r||!Array.isArray(r.verified)||r.verified.length>1||r.verified.some(x=>x.id!==item.id))throw Error('등록 확인 응답 없음');
+   if(r.verified.length===1&&r.clicked===1){verified.push(r.verified[0]);clicked++;continue;}
+   if(r.verified.length===0&&r.clicked===0&&r.phase==='LOCATE_REVIEW'&&r.error==='대상 리뷰 카드 또는 입력 버튼 미확인'){skipped.push(item.id);phase='CONTENT_LOCATE_REVIEW';error='화면 대상 확인 완료 · 기존 등록 모듈에서 '+r.error;continue;}
+   if(Number.isInteger(r.clicked))clicked+=r.clicked;uncertain=true;phase=String(r.phase||'UNCONFIRMED');error=String(r.error||'등록 결과 확인 필요');break;
+  }catch(e){uncertain=true;phase='UNCONFIRMED';error=String(e?.message||'등록 확인 응답 없음');break;}
+ }return {verified,clicked,phase,error,safe_partial:!uncertain&&verified.length<job.items.length&&clicked===verified.length,skipped_ids:skipped};
+}
+async function ksMobileRecover245(dash,cfg){
+ const key='ks_mobile_recovery_20261215_v245',d=await chrome.storage.local.get([key,KS_MOBILE_ENABLE,KS_MOBILE_STATUS]);
+ if(d[key]||d[KS_MOBILE_ENABLE]!==false)return;
+ const x=d[KS_MOBILE_STATUS],ids=['2026121501414509','2026121500061450','2026121402194635','2026121402227912','2026121402245888','2026121401846585'];
+ if(x?.state!=='uncertain'||x.phase!=='LOCATE_REVIEW'||x.clicked!==6||x.count!==6||x.requested!==10||JSON.stringify(x.verified_ids)!==JSON.stringify(ids)||Math.abs(Number(x.at)-Date.parse('2026-12-15T07:53:40.591Z'))>120000)return;
+ const r=await chrome.scripting.executeScript({target:{tabId:dash.id,frameIds:[0]},world:'MAIN',func:async device=>{
+  if(location.origin!=='https://keunson-sales.github.io'||!['/keunson-sales/','/keunson-sales/index.html'].includes(location.pathname))return false;
+  const db=window.__ksRealtimeClient||window.__ksSharedDb;if(!db)return false;
+  const a=await db.auth.getSession(),u=a.data?.session?.user?.id;if(a.error||!u)return false;
+  const p=await db.from('ks_pc_transfer_pilot_v1').select('device_id').eq('owner_id',u).eq('device_id',device).eq('enabled',true).maybeSingle();if(p.error||!p.data)return false;
+  const j=await db.from('ks_mobile_review_jobs_v1').select('state,result').eq('user_id',u).eq('request_id','c40f644b-0819-4641-9aec-b3417db4581b').maybeSingle();
+  return !j.error&&j.data?.state==='failed'&&j.data?.result?.resolution==='VERIFIED_PARTIAL_PRE_SUBMIT';
+ },args:[cfg.device]});
+ if(r?.[0]?.result===true){const latest=await chrome.storage.local.get([KS_MOBILE_ENABLE,KS_MOBILE_STATUS,key]);if(latest[key]||latest[KS_MOBILE_ENABLE]!==false||latest[KS_MOBILE_STATUS]?.at!==x.at)return;await chrome.storage.local.set({[key]:true,[KS_MOBILE_ENABLE]:true,[KS_MOBILE_STATUS]:{...x,state:'failed',code:'PARTIAL_PRE_SUBMIT_VERIFIED',at:Date.now()}});}
+}
+
+async function ksMobileRun(dash,cfg,job){let source,submitted=false;let state='failed',result={code:'NOT_STARTED',count:0};try{
+ ksValidateJob(job);await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});const url=KS_MOBILE_ROUTES[job.platform];await ksPortalPreflight(url);source=await pcWindow(url);await pcWaitPage(source,url);
+ const guard=job.platform==='baemin'?'reviewGuard':'cpReviewGuard';let ready=false;for(let i=0;i<30;i++){await pcWindowGuard(source);try{const r=await chrome.tabs.sendMessage(source.id,{type:guard});if(r?.ok!==true)throw Error('리뷰 로그인 또는 접근 상태 확인 필요');if(job.platform==='baemin'||r.ready){ready=true;break;}}catch(e){if(!ksReviewNoReceiver(e))throw e;}await ksDelay(500);}if(!ready)throw Error('리뷰 수신기 준비 실패');
+ // Re-read approval immediately before submitting; never resubmit a running job after loss of response.
+ if(!(await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE])throw Error('모바일 등록 사용 중지');await ksStoreCall(dash,'verifyReviewJob',{device:cfg.device,job});await pcWindowGuard(source);submitted=true;const response=job.platform==='baemin'?await ksReplyBatch245(source,job):await chrome.tabs.sendMessage(source.id,{type:'KS_STORE_APPROVED_REGISTER',items:job.items,expires_at:job.expires_at});
+ if(!response||!Array.isArray(response.verified)||response.verified.length>job.items.length||new Set(response.verified.map(x=>x.id)).size!==response.verified.length)throw Error('등록 확인 응답 없음');
+ const count=await ksStoreCall(dash,'reviewResult',{device:cfg.device,job,verified:response.verified});if(count!==response.verified.length)throw Error('답글 저장 검증 실패');
+ const safe=job.platform==='baemin'&&response.safe_partial===true&&response.clicked===count;state=count===job.items.length?'done':safe?'failed':'uncertain';result={code:state==='done'?'REPLIES_DB_VERIFIED':safe?'PARTIAL_PRE_SUBMIT_VERIFIED':'PARTIAL_OR_UNCONFIRMED_DO_NOT_RETRY',count,requested:job.items.length,verified_ids:response.verified.map(x=>x.id),...(typeof response.phase==='string'?{phase:response.phase.slice(0,60)}:{}),...(Number.isInteger(response.clicked)?{clicked:response.clicked}:{}),...(typeof response.error==='string'?{error:response.error.slice(0,180)}:{})};
+ }catch(e){state=submitted?'uncertain':'failed';result={code:submitted?'REGISTRATION_UNCONFIRMED_DO_NOT_RETRY':'NOT_STARTED',count:0,error:String(e?.message||'확인 필요').slice(0,160)};}
+ finally{if(source?.windowId!=null)try{await chrome.windows.remove(source.windowId);}catch{};try{await ksStoreCall(dash,'finishReview',{device:cfg.device,job,state,result});}catch{state='uncertain';result={code:'JOB_FINISH_UNCONFIRMED_DO_NOT_RETRY',count:0};}if(state!=='done'&&result.code!=='PARTIAL_PRE_SUBMIT_VERIFIED')await chrome.storage.local.set({[KS_MOBILE_ENABLE]:false});await chrome.storage.local.set({[KS_MOBILE_STATUS]:{at:Date.now(),state,...result}});}}
+async function ksStoreTick(dash,cfg){
+ // The legacy order worker owns this scheduling slot. Do not overlap a known review collector.
+ if(globalThis.ksBaeminReviewBusy?.()||ksCpStarting||await ksCpRead())return;
+ const bulk=(await chrome.storage.session.get('bulk')).bulk;if(bulk?.active)return;
+ try{await ksMobileRecover245(dash,cfg);}catch(e){console.warn('Optional mobile reconciliation unavailable',e?.name);}
+ if((await chrome.storage.local.get(KS_MOBILE_ENABLE))[KS_MOBILE_ENABLE]===true){try{const job=await ksStoreCall(dash,'claimReview',{device:cfg.device});if(job){await ksMobileRun(dash,cfg,job);return;}}catch(e){await chrome.storage.local.set({[KS_MOBILE_ENABLE]:false,[KS_MOBILE_STATUS]:{at:Date.now(),state:'failed',code:'CLAIM_FAILED',error:String(e?.message||'확인 필요').slice(0,160)}});}}
+ // One task per turn; compare the oldest due ad and review across both groups.
+ // A slow review or the fixed Baemin order must not continually displace Coupang.
+ const get=async k=>(await chrome.storage.local.get(k))[k]||{};
+ const [ae,as,re,rs]=await Promise.all([get(KS_STORE_ADS_KEY),get(KS_STORE_ADS_STATE),get(KS_REVIEW_CONFIG),get(KS_REVIEW_STATE)]);
+ const now=Date.now(),a=ksDuePlatforms(['baemin','coupang'],ae,as,KS_AD_INTERVAL,now)[0],r=ksDuePlatforms(['baemin','coupang','yogiyo'],re,rs,KS_REVIEW_PERIOD,now)[0];
+ if(a&&(!r||(as[a]?.at||0)<=(rs[r]?.at||0))){await ksAdTick(dash,cfg);return;}
+ if(r)await ksReviewTick(dash,cfg);
+}
