@@ -1,0 +1,37 @@
+[
+  {
+    "scenario": "verified",
+    "result": "VERIFIED",
+    "pass": true
+  },
+  {
+    "scenario": "stale",
+    "result": "RELOAD_REQUESTED",
+    "pass": true
+  },
+  {
+    "scenario": "wrongNonce",
+    "result": "NOT_AUTHORIZED",
+    "pass": true
+  },
+  {
+    "scenario": "busy",
+    "result": "BUSY",
+    "pass": true
+  },
+  {
+    "scenario": "already",
+    "result": "ALREADY_ATTEMPTED",
+    "pass": true
+  },
+  {
+    "scenario": "expiredAuthorization",
+    "result": "NOT_AUTHORIZED",
+    "pass": true
+  },
+  {
+    "scenario": "badVersion",
+    "result": "INVALID",
+    "pass": true
+  }
+]
