@@ -276,7 +276,7 @@ async def review_increment(page,initial,known,checked):
         if any(k not in gathered for k in ordered):
             raise PilotError('REVIEW_CARD_FIELDS_UNVERIFIED',{'identified_cards':len(ordered),'rated_cards':len(gathered),'scrolls':scrolls})
         if anchor or not known:
-            return [gathered[k] for k in ordered],anchor,scrolls
+            return [gathered[k] for k in ordered],anchor,scrolls,next((k for k in data['ordered_ids'] if k in set(known)),None)
         if step==20 or not data['ordered_ids']:break
         last=data['ordered_ids'][-1]
         loc=page.get_by_text(re.compile(r'^\s*리뷰\s*번호\s*[:：]?\s*'+re.escape(last)+r'\s*$')).filter(visible=True)
@@ -392,7 +392,7 @@ async def review_db_store(page,rows,observed,known):
         if(error)return {code:'REVIEW_DB_VERIFY_ERROR',...evidence};
         for(const r of data||[]){
           const e=expected.get(r.review_id);
-          if(e&&r.rating===e.rating&&norm(r.nickname)===norm(e.nickname)&&norm(r.contents)===norm(e.contents)&&String(r.created_at_text).slice(0,10)===e.created_at_text&&Array.isArray(r.image_urls)&&r.image_urls.length===e.image_urls.length)verified++;
+          if(e&&r.rating===e.rating&&norm(r.nickname)===norm(e.nickname)&&norm(r.contents)===norm(e.contents)&&String(r.created_at_text).slice(0,10)===e.created_at_text&&Array.isArray(r.image_urls)&&JSON.stringify(r.image_urls)===JSON.stringify(e.image_urls)&&r.answered===e.answered)verified++;
         }
       }
       return {code:verified===missing.length?'REVIEW_DB_VERIFIED':'REVIEW_DB_VERIFY_ERROR',...evidence,verified_new:verified,db_write:missing.length>0};
@@ -421,6 +421,7 @@ async def scan_baemin(engine,cfg,urls,target):
     for cycle in range(1,cycles+1):
         started=time.monotonic()
         results=[]
+        cycle_db_write=False
         for module in targets:
             if restricted:raise PilotError('PORTAL_RESTRICTED')
             page=engine.pages.get(module)
@@ -614,13 +615,15 @@ async def scan_baemin(engine,cfg,urls,target):
                         raise PilotError('WRONG_SCREEN')
                     if await page.locator(REVIEW_DIALOG_SELECTOR).count():raise PilotError('REVIEW_DIALOG_NEEDS_INSPECTION')
                 await check_review_scroll()
-                new_rows,anchor_found,scroll_count=await review_increment(page,review_data,known_reviews,check_review_scroll)
+                new_rows,anchor_found,scroll_count,anchor_id=await review_increment(page,review_data,known_reviews,check_review_scroll)
                 await check_review_scroll()
                 if db_enabled:
+                    if restricted:raise PilotError('PORTAL_RESTRICTED')
                     if not state['store_visible']:raise PilotError('STORE_UNVERIFIED')
                     if not anchor_found:raise PilotError('REVIEW_PREVIOUS_ID_NOT_FOUND')
                     result['structured_cards']=sum(bool(r.get('structured')) for r in cards)
-                    db_result=await review_db_store(db_page,new_rows,cards,known_reviews)
+                    db_result=await review_db_store(db_page,new_rows,cards,[anchor_id])
+                    cycle_db_write=cycle_db_write or db_result['db_write']
                     result.update({'db_write':db_result['db_write'],'db_verified':True,'db_verified_new':db_result['verified_new'],'db_structured_matches':db_result['structured_matches'],'db_structured_mismatches':db_result['structured_mismatches']})
                 checkpoint_count=stage_review_increment(cfg['baemin']['shop_id'],new_rows,known_reviews,anchor_found,not known_reviews)
                 result.update({'new_cards':len(new_rows),'previous_id_found':anchor_found,'initial_local_baseline':not known_reviews,'scroll_count':scroll_count,'checkpoint_count':checkpoint_count,'checkpoint_scope':'DB_VERIFIED' if db_enabled else 'LOCAL_TEST_ONLY','unanswered_new_cards':sum(r.get('unanswered',False) for r in new_rows)})
@@ -631,7 +634,7 @@ async def scan_baemin(engine,cfg,urls,target):
             log('BAEMIN_SCREEN_READ',module,result)
             results.append(module)
             # Keep the last live tab open until Engine.close() in the outer finally.
-        log('BAEMIN_CYCLE_COMPLETE',target,{'cycle':cycle,'modules':results,'open_tabs':len(engine.ctx.pages),'elapsed_seconds':round(time.monotonic()-started,2),'db_write':False,'reply_sent':False})
+        log('BAEMIN_CYCLE_COMPLETE',target,{'cycle':cycle,'modules':results,'open_tabs':len(engine.ctx.pages),'elapsed_seconds':round(time.monotonic()-started,2),'db_write':cycle_db_write,'reply_sent':False})
         if cycle<cycles:
             # Keep the authenticated browser and its tabs intact while idle.
             deadline=started+interval
@@ -639,7 +642,7 @@ async def scan_baemin(engine,cfg,urls,target):
             while time.monotonic()<deadline:
                 if restricted:raise PilotError('PORTAL_RESTRICTED')
                 await asyncio.sleep(min(2,max(0,deadline-time.monotonic())))
-    log('BAEMIN_READ_TEST_COMPLETE',target,{'modules':results,'cycles':cycles,'db_write':False,'reply_sent':False})
+    log('BAEMIN_READ_TEST_COMPLETE',target,{'modules':results,'cycles':cycles,'db_write':cycle_db_write,'reply_sent':False})
 
 
 async def run(args):
