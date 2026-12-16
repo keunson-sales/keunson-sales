@@ -12,32 +12,148 @@ function standalone(){return matchMedia('(display-mode: standalone)').matches||n
 function status(t){if($('ksPwaStatus'))$('ksPwaStatus').textContent=t;}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function button(label,fn,cls='secondary'){const n=node('button',label,cls);n.type='button';n.addEventListener('click',fn);return n;}
-function line(key,label,prefs){const l=node('label',undefined,'ksPwaLine');l.append(node('span',label));const c=node('input');c.type='checkbox';c.checked=prefs[key];c.addEventListener('change',()=>{if(!owner)return;try{const v=readSettings();v[key]=c.checked;saveSettings(v);status('이 기기에 저장됨 · 서버 연동 전');}catch{c.checked=!c.checked;status('설정 저장 실패');}});l.append(c);return l;}
+
+const liveKinds=new Set(["low_review","new_review","reply_result","operation_schedule","pc_offline","collection_failure","quiet_hours"]);
+let remoteKey=null,remoteRegistered=false,remoteOwner=null,remoteEpoch=0,saveQueue=Promise.resolve();
+function deviceId(){
+ const k="ks-pwa-device-v1:"+owner;let id=localStorage.getItem(k);
+ if(!id){id=crypto.randomUUID();localStorage.setItem(k,id);}
+ return id;
+}
+async function remote(action,payload={},id=null){
+ const db=window.__ksSharedDb||window.__ksRealtimeClient;
+ if(!owner||!db?.functions)throw Error("OWNER_REQUIRED");
+ const body={action,device_id:id||deviceId(),...payload};
+ const r=await db.functions.invoke("ks-push-alerts-v1",{body});
+ if(r.error||!r.data?.ok)throw Error(r.data?.code||"PUSH_REQUEST_FAILED");
+ return r.data;
+}
+function remoteStatus(t){const n=$("ksPwaRemoteStatus");if(n)n.textContent=t;}
+function controls(){
+ const a=$("ksPwaEnable"),b=$("ksPwaDisable"),c=$("ksPwaServerTest");
+ if(a)a.disabled=busy||!remoteKey||!registration?.active||!registration.pushManager;
+ if(b)b.disabled=busy||!remoteRegistered;
+ if(c)c.disabled=busy||!remoteRegistered;
+}
+function decodeKey(k){return Uint8Array.from(atob(k.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-k.length%4)%4)),c=>c.charCodeAt(0));}
+function displayHistory(result){
+ const host=$("ksPwaHistory");if(!host)return;host.replaceChildren();
+ const list=result.history||[];
+ if(!list.length){host.append(node("p","아직 이 기기의 서버 발송 내역이 없습니다."));return;}
+ const labels={accepted:"발송 서비스 접수",failed:"실패",expired:"구독 만료",uncertain:"결과 미확인",sending:"처리 결과 확인 필요"};
+ for(const h of list){
+  const row=node("div",undefined,"ksPwaLine");
+  const left=node("div");left.append(node("span",h.body||"알림"),node("p",new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})));
+  row.append(left,node("span",labels[h.state]||"확인 필요"));host.append(row);
+ }
+}
+async function refreshRemote(init=false){
+ const epoch=remoteEpoch,u=owner;
+ try{
+  if(init){
+   await regPromise;
+   const k=await remote("public_key");
+   if(epoch!==remoteEpoch||u!==owner)return;
+   remoteKey=decodeKey(k.public_key);
+  }
+  const r=await remote("status");
+  if(epoch!==remoteEpoch||u!==owner)return;
+  const sub=await registration?.pushManager?.getSubscription();
+  if(epoch!==remoteEpoch||u!==owner)return;
+  remoteRegistered=!!r.registered;
+  remoteOwner=u;
+  if(r.registered&&!sub)remoteStatus("서버 등록은 있으나 이 기기 구독이 없습니다. 원격 알림을 다시 연결하세요.");
+  else if(r.registered)remoteStatus("이 기기 원격 알림 연결됨. 발송 서비스 접수와 실제 기기 표시는 구분됩니다.");
+  else remoteStatus("아직 이 기기는 원격 알림 미등록입니다. 원격 알림 연결을 눌러 주세요.");
+  const h=r.worker,n=$("ksPwaWorker");if(n)n.textContent=h?"네이버 연동 최근 확인: "+new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})+" · "+(h.state==="ok"&&Date.now()-Date.parse(h.checked_at)<900000?"정상":"확인 필요"):"네이버 발송 작업 확인 전";
+  displayHistory(r);
+ }catch{if(epoch===remoteEpoch&&u===owner)remoteStatus("원격 알림 서비스 확인 실패 · 잠시 후 다시 열어 주세요.");}
+ finally{controls();}
+}
+function saveRemoteSettings(){
+ const u=owner;
+ if(!remoteRegistered||remoteOwner!==u)return;
+ saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+  if(!owner||owner!==u||!remoteRegistered)return;
+  try{await remote("prefs",{prefs:readSettings()});if(owner===u)status("이 기기 및 서버에 설정 저장됨");}
+  catch{if(owner===u)status("기기 설정은 저장됐으나 서버 저장 실패 · 원격 알림 연결을 다시 눌러 주세요.");}
+ });
+}
+async function enableRemote(){
+ if(busy||!owner||!remoteKey||!registration?.active)return;
+ if(/iPhone|iPad|iPod/i.test(navigator.userAgent)&&!standalone()){remoteStatus("아이폰 Safari에서 홈 화면에 추가한 경영관리 앱으로 실행하세요.");return;}
+ busy=true;controls();
+ try{
+  if(!registration.pushManager)throw Error("PUSH_UNSUPPORTED");
+  let sub=await registration.pushManager.getSubscription();
+  if(sub){
+   const oldKey=sub.options?.applicationServerKey;
+   if(oldKey&&String(new Uint8Array(oldKey))!==String(remoteKey)){await sub.unsubscribe();sub=null;}
+  }
+  if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:remoteKey});
+  await remote("register",{subscription:sub.toJSON(),prefs:readSettings()});
+  remoteRegistered=true;remoteOwner=owner;
+  remoteStatus("원격 알림 연결 완료 · 서버 발송 테스트를 눌러 실제 수신을 확인하세요.");
+  await refreshRemote();
+ }catch{remoteStatus("원격 알림 연결 실패 · 홈 화면 앱, 알림 권한, 인터넷을 확인하고 다시 시도하세요.");}
+ finally{busy=false;controls();}
+}
+async function disableRemote(){
+ if(busy||!owner)return;busy=true;controls();
+ try{
+  await remote("disable");remoteRegistered=false;
+  const sub=await registration?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();
+  remoteStatus("이 기기의 원격 알림 연결 해제 완료");await refreshRemote();
+ }catch{remoteStatus("연결 해제를 확인하지 못했습니다. 다시 시도하세요.");}
+ finally{busy=false;controls();}
+}
+async function serverTest(){
+ if(busy||!remoteRegistered||!owner)return;busy=true;controls();
+ try{await remote("test");remoteStatus("서버가 푸시 서비스에 테스트 발송을 접수했습니다. 기기 화면에서 수신을 확인하세요.");}
+ catch{remoteStatus("테스트 발송 확인 실패 · 1분 후 다시 시도하고 기기 권한을 확인하세요.");}
+ finally{busy=false;controls();}
+}
+function line(key,label,prefs){
+ const l=node("label",undefined,"ksPwaLine");l.append(node("span",label+(liveKinds.has(key)?"":" · 발송 준비 중")));
+ const c=node("input");c.type="checkbox";c.checked=prefs[key];
+ c.addEventListener("change",()=>{if(!owner)return;try{const v=readSettings();v[key]=c.checked;saveSettings(v);status(remoteRegistered?"기기 저장 완료 · 서버 저장 중":"기기 설정 저장됨 · 원격 알림 연결 시 반영");saveRemoteSettings();}catch{c.checked=!c.checked;status("설정 저장 실패");}});
+ l.append(c);return l;
+}
 function isSignedIn(){const a=$('app');return !!a&&!a.classList.contains('hidden')&&!a.hidden;}
 async function test(){if(!owner||!isSignedIn()||busy)return;busy=true;try{
  if(!('Notification'in window)||!('serviceWorker'in navigator)){status('이 브라우저에서 알림을 지원하지 않습니다. 아이폰은 홈 화면 앱에서 실행하세요.');return;}
  if(!registration?.active){status('알림 서비스 준비 중입니다. 앱을 다시 열고 테스트하세요.');return;}
  const permission=await Notification.requestPermission();if(permission!=='granted'){status('알림 권한이 허용되지 않았습니다. 아이폰 설정을 확인하세요.');return;}
  await registration.showNotification('큰손닭강정 경영관리',{body:'이 기기의 알림 표시 테스트입니다. 실제 매장 이벤트나 서버 발송이 아닙니다.',icon:'./pwa-icon-192.png',tag:'ks-local-test',data:{open:'notifications'}});
- status('기기 알림 표시 요청 완료 · 네이버 서버 원격 발송은 아직 미연결');
+ status('기기 자체 알림 표시 요청 완료 · 서버 발송 테스트와 별개입니다');
  }catch{status('알림 테스트 실패 · 홈 화면 앱 및 기기 권한 확인');}finally{busy=false;}}
 async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isSignedIn()||!u){owner=null;return;}owner=u;
  if(dialog?.open)return;
+ remoteEpoch++;remoteKey=null;remoteRegistered=false;remoteOwner=null;
  if(!dialog){dialog=node('dialog');dialog.id='ksPwaDialog';document.body.append(dialog);}
  dialog.replaceChildren();
  const header=node('div',undefined,'ksPwaHeader');header.append(node('h2','알림 설정'),button('닫기',()=>dialog.close()));dialog.append(header);
- dialog.append(node('p','1차 적용: 앱 설치 및 기기 알림 테스트. 네이버 서버 발송과 알림 내역은 아직 연결되지 않았습니다.','ksPwaNotice'));
+ dialog.append(node('p','원격 알림 2차: 네이버 상태 보고 연동. 리뷰·답글·운영 일정·수집 장애부터 발송하며 나머지는 준비 중입니다.','ksPwaNotice'));
  dialog.append(node('p',standalone()?'홈 화면 앱으로 실행 중':'아이폰: Safari 공유 → 홈 화면에 추가 → 앱으로 열기.'));
  const actions=node('div',undefined,'ksPwaButtons');
  if(installPrompt)actions.append(button('앱 설치',async()=>{const p=installPrompt;installPrompt=null;if(p)await p.prompt();}));
- actions.append(button('알림 표시 테스트',test),button('기본 설정 복원',()=>{try{saveSettings({...defaults});dialog.close();open();}catch{status('저장 실패');}}));dialog.append(actions);
- const p=node('p','설정은 이 기기 및 로그인 계정에 저장됩니다.');p.id='ksPwaStatus';p.setAttribute('role','status');dialog.append(p);
+ actions.append(button('기기 알림 테스트',test),button('기본 설정 복원',()=>{try{saveSettings({...defaults});saveRemoteSettings();dialog.close();open();}catch{status('저장 실패');}}));dialog.append(actions);
+ const remoteActions=node("div",undefined,"ksPwaButtons");
+ for(const [id,label,fn] of [["ksPwaEnable","원격 알림 연결",enableRemote],["ksPwaServerTest","서버 발송 테스트",serverTest],["ksPwaDisable","연결 해제",disableRemote],["ksPwaRefresh","상태 새로고침",()=>refreshRemote()]]){
+  const b=button(label,fn);b.id=id;remoteActions.append(b);
+ }
+ dialog.append(remoteActions);
+ const remoteText=node("p","서버 연결 상태 확인 중","ksPwaNotice");remoteText.id="ksPwaRemoteStatus";remoteText.setAttribute("role","status");dialog.append(remoteText);
+ const worker=node("p","네이버 발송 작업 확인 중");worker.id="ksPwaWorker";dialog.append(worker);
+ const p=node('p','설정은 기기별로 저장됩니다. 원격 알림 연결 시 서버에도 반영합니다.');p.id='ksPwaStatus';p.setAttribute('role','status');dialog.append(p);
  const prefs=readSettings();for(const [title,items]of groups){dialog.append(node('h3',title));for(const [k,label]of items)dialog.append(line(k,label,prefs));}
- dialog.append(node('h3','야간 설정'),line('quiet_hours','00:00~07:00 일반 알림 제한',prefs),node('p','긴급 장애 및 물류 특보 제외 예정. 실제 야간 발송 제어는 서버 연동 후 적용됩니다.'));
- dialog.showModal();
+ dialog.append(node('h3','야간 설정'),line('quiet_hours','00:00~07:00 일반 알림 제한',prefs),node('p','일반 알림은 07시 이후 발송합니다. 1시간 이상 PC 통신 중단 등 긴급 장애는 야간에도 발송합니다.'));
+ dialog.append(node('h3','최근 서버 발송 내역'));
+ const hist=node('div');hist.id='ksPwaHistory';dialog.append(hist);
+ dialog.showModal();controls();refreshRemote(true);
 }
 function mount(){const host=$('ksHeaderActions');if(!host)return;let b=$('ksPwaOpen');if(!b){b=button('알림',open);b.id='ksPwaOpen';b.setAttribute('aria-label','경영관리 알림 설정');host.append(b);}b.hidden=!isSignedIn();if(!isSignedIn()){owner=null;if(dialog?.open)dialog.close();}}
-function boot(){mount();const a=$('app');if(a)new MutationObserver(mount).observe(a,{attributes:true,attributeFilter:['class','hidden']});$('logout')?.addEventListener('click',()=>{owner=null;if(dialog?.open)dialog.close();});if(new URL(location.href).searchParams.has('ksNotifications')){if(isSignedIn())open();else{const ob=new MutationObserver(()=>{if(isSignedIn()){ob.disconnect();open();}});if(a)ob.observe(a,{attributes:true,attributeFilter:['class','hidden']});}}}
+function boot(){mount();const a=$('app');if(a)new MutationObserver(mount).observe(a,{attributes:true,attributeFilter:['class','hidden']});$('logout')?.addEventListener('click',()=>{if(owner){remote('disable').catch(()=>{});registration?.pushManager?.getSubscription().then(s=>s?.unsubscribe()).catch(()=>{});}remoteEpoch++;remoteRegistered=false;remoteKey=null;owner=null;if(dialog?.open)dialog.close();},true);if(new URL(location.href).searchParams.has('ksNotifications')){if(isSignedIn())open();else{const ob=new MutationObserver(()=>{if(isSignedIn()){ob.disconnect();open();}});if(a)ob.observe(a,{attributes:true,attributeFilter:['class','hidden']});}}}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='KS_OPEN_NOTIFICATIONS')open();});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
