@@ -32,9 +32,37 @@ function plan(p,rows,{pending,checked}={}){
 }
 function planNote(x){return [x.review?'개별 검토 필요 '+x.review+'건':null,x.missing?'초안 없음 '+x.missing+'건':null,x.invalid?'초안 저장/길이 확인 '+x.invalid+'건':null].filter(Boolean).join(' · ');}
 
+async function readIds(db,table,columns,u,idColumn,ids){
+ const rows=[];
+ for(let i=0;i<ids.length;i+=100){const chunk=await read(db.from(table).select(columns).eq('user_id',u).in(idColumn,ids.slice(i,i+100)));rows.push(...(chunk||[]));}
+ return rows;
+}
+async function submitBaeminBatch(db,u,items,notify,onAccepted=()=>{},perItem=()=>{}){
+ const jobsToInsert=items.map(x=>({request_id:crypto.randomUUID(),user_id:u,platform:'baemin',action:'register',items:[{id:x.id,text:x.text}],approved:true}));
+ // One atomic insert preserves one call's transaction timestamp for V3.
+ // No count cap, and no returning-row cap can truncate the submission.
+ await read(db.from(v3jobs).insert(jobsToInsert));
+ const req=jobsToInsert.map(x=>x.request_id);
+ onAccepted();
+ notify('V3 '+req.length+'건 접수 · 전체 등록 후 동기화');
+ while(!document.hidden){
+  await wait(10000);
+  const states=await readIds(db,v3jobs,'request_id,state,created_at,finished_at,expires_at,result',u,'request_id',req);
+  if(states.length!==req.length)throw Error('등록 상태 조회 불완전 · 중복 요청 금지');
+  const byId=new Map(states.map(s=>[s.request_id,s]));
+  const counts={pending:0,running:0,done:0,failed:0,uncertain:0,expired:0};
+  for(const s of states){const state=s.state==='pending'&&Date.parse(s.expires_at)<=Date.now()?'expired':s.state;if(state in counts)counts[state]++;}
+  const summary=req.length===1?reviewMessage(states[0]):'선택 '+req.length+'건 · 완료 '+counts.done+' · 실패 '+counts.failed+' · 확인 필요 '+counts.uncertain+' · 만료 '+counts.expired+' · 진행/대기 '+(counts.pending+counts.running);
+  notify(summary);
+  for(let k=0;k<req.length;k++)perItem(k,byId.get(req[k]));
+  if(!counts.pending&&!counts.running)return summary;
+ }
+ return '등록 요청 접수됨 · 전체 작업 완료 후 저장 리뷰 확인';
+}
 async function queue(db,p,items,notify,excluded=''){const u=await ctx(db);if(!names[p]||!Array.isArray(items))throw Error('지원하지 않는 플랫폼');const unique=[...new Map(items.map(x=>[String(x.id),{id:String(x.id),text:String(x.text||'').trim()}])).values()];if(!unique.length)throw Error('승인된 미답변이 없습니다. 리뷰 내용을 검토하고 승인하세요.');if(unique.some(x=>!x.text||x.text.includes('[사장님 확인 필요]')||x.text.length>(p==='baemin'?5000:300)))throw Error('승인 답글 내용을 확인하세요.');
- const queueTable=p==='baemin'?v3jobs:jobs;if(p==='baemin'){const h=await read(db.from('ks_v3_collection_status_v1').select('app_version,state,checked_at').eq('owner_id',u).eq('task','baemin.reviews').maybeSingle());if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<44||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('배민 V3 댓글 등록 준비 상태 확인 필요');}const active=await read(db.from(queueTable).select('items,state,expires_at').eq('user_id',u).eq('platform',p).in('state',['pending','running','uncertain']).limit(100));const blocked=new Set((active||[]).filter(x=>x.state!=='pending'||Date.parse(x.expires_at)>Date.now()).flatMap(x=>(x.items||[]).map(y=>y.id)));const available=unique.filter(x=>!blocked.has(x.id));const blockedCount=unique.length-available.length;const max=p==='baemin'?1:20;const chosen=available.slice(0,max);if(!chosen.length)throw Error('선택한 리뷰는 이전 등록 결과 확인이 필요합니다. 실제 포털 답글 상태를 먼저 확인하세요.'+(excluded?' · '+excluded:''));
+ const queueTable=p==='baemin'?v3jobs:jobs;if(p==='baemin'){const h=await read(db.from('ks_v3_collection_status_v1').select('app_version,state,checked_at').eq('owner_id',u).eq('task','baemin.reviews').maybeSingle());if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<49||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('배민 V3 댓글 등록 준비 상태 확인 필요');}const active=await read(db.from(queueTable).select('items,state,expires_at').eq('user_id',u).eq('platform',p).in('state',['pending','running','uncertain']).limit(100));const blocked=new Set((active||[]).filter(x=>x.state!=='pending'||Date.parse(x.expires_at)>Date.now()).flatMap(x=>(x.items||[]).map(y=>y.id)));const available=unique.filter(x=>!blocked.has(x.id));const blockedCount=unique.length-available.length;const max=p==='baemin'?available.length:20;const chosen=available.slice(0,max);if(!chosen.length)throw Error('선택한 리뷰는 이전 등록 결과 확인이 필요합니다. 실제 포털 답글 상태를 먼저 확인하세요.'+(excluded?' · '+excluded:''));
  const extra=(excluded?' · '+excluded:'')+(blockedCount?' · 이전 작업 확인 필요 '+blockedCount+'건 제외':'')+(available.length>max?' · '+max+'건 먼저 등록 (나머지는 다음 요청)':'');if(!confirm(names[p]+'의 답글 '+chosen.length+'건을 검토하셨나요? 확인하면 일괄 승인하여 실제 배달앱에 등록합니다.'+extra))return '등록 취소 · 승인 초안 유지';
+ if(p==='baemin')return (await submitBaeminBatch(db,u,chosen,notify))+extra;
  const id=crypto.randomUUID();const row=await read(db.from(queueTable).insert({request_id:id,user_id:u,platform:p,action:'register',items:chosen,approved:true}).select('request_id,state,created_at,expires_at').single());if(row.state!=='pending')throw Error('등록 요청 접수 확인 실패');notify((p==='baemin'?'V3':'서버')+' 접수 · '+chosen.length+'건'+extra);
  for(let i=0;i<12&&!document.hidden;i++){await wait(10000);const r=await read(db.from(queueTable).select('state,result,created_at,expires_at,finished_at').eq('user_id',u).eq('request_id',id).single());if(!['pending','running'].includes(r.state))return reviewMessage(r)+extra;notify(reviewMessage(r));}return '등록 요청 접수됨 · 결과는 저장 리뷰 새로고침에서 확인하세요'+extra;
 }
@@ -102,16 +130,15 @@ async function registerSelected(){
  const picked=selectionCards().filter(x=>x.cb.checked&&!x.cb.disabled);
  if(!picked.length)return;
  const status=s=>{const h=document.getElementById('rvAiStatus');if(h)h.textContent=s;const n=document.getElementById('rvRegisterStatus81');if(n){n.hidden=false;n.textContent=s;}};
- if(picked.length>20){status('한 번에 최대 20건을 선택하세요.');return;}
  selectedBusy=true;updateSelection();
  try{
   const db=window.__ksRealtimeClient;if(!db)throw Error('경영관리 로그인 확인 필요');
   const u=await ctx(db);
   const h=await read(db.from('ks_v3_collection_status_v1').select('app_version,state,checked_at').eq('owner_id',u).eq('task','baemin.reviews').maybeSingle());
-  if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<44||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('V3 Gen44 이상 실행 및 정상 수집 확인 후 등록하세요.');
+  if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<49||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('V3 Gen49 이상 실행 및 정상 수집 확인 후 등록하세요.');
   const keys=picked.map(x=>x.key);
   if(new Set(keys).size!==keys.length)throw Error('선택 리뷰번호 중복');
-  const rows=await read(db.from('store_baemin_reviews').select('review_id,nickname,answered,reply_approved,reply_draft,created_at_text,rating,contents,review_checked_at').eq('user_id',u).in('review_id',keys));
+  const rows=await readIds(db,'store_baemin_reviews','review_id,nickname,answered,reply_approved,reply_draft,created_at_text,rating,contents,review_checked_at',u,'review_id',keys);
   const byId=new Map((rows||[]).map(r=>[String(r.review_id),r]));
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const pending=r=>{const age=(Date.parse(today)-Date.parse(String(r.created_at_text||'').slice(0,10)))/86400000;return !r.answered&&Number.isFinite(age)&&age>=0&&age<30;};
@@ -124,23 +151,7 @@ async function registerSelected(){
   });
   // Require explicit approval of exactly these items, not a broad pending list.
   if(!confirm('선택한 '+chosen.length+'건만 배민에 실제 등록할까요?\n\n'+chosen.map(x=>(x.row.nickname||'고객')+' ('+x.id+')\n'+x.text).join('\n\n')))return status('등록 취소 · 초안 유지');
-  const jobsToInsert=chosen.map(x=>({request_id:crypto.randomUUID(),user_id:u,platform:'baemin',action:'register',items:[{id:x.id,text:x.text}],approved:true}));
-  const added=await read(db.from(v3jobs).insert(jobsToInsert).select('request_id,state'));
-  if(added?.length!==jobsToInsert.length||added.some(r=>r.state!=='pending'))throw Error('요청 접수 결과 확인 필요 · 중복 요청 금지');
-  for(const x of picked)x.cb.checked=false;
-  status('V3 선택 '+chosen.length+'건 접수 · 한 건씩 순차 처리');
-  const req=jobsToInsert.map(x=>x.request_id);
-  for(let i=0;i<12&&!document.hidden;i++){
-   await wait(10000);
-   const states=await read(db.from(v3jobs).select('request_id,state,created_at,finished_at,expires_at,result').eq('user_id',u).in('request_id',req));
-   if(states?.length!==req.length)throw Error('등록 상태 조회 불완전');
-   const counts={pending:0,running:0,done:0,failed:0,uncertain:0,expired:0};
-   for(const s of states){const state=s.state==='pending'&&Date.parse(s.expires_at)<=Date.now()?'expired':s.state;if(state in counts)counts[state]++;}
-   const summary='선택 '+req.length+'건 · 완료 '+counts.done+' · 실패 '+counts.failed+' · 확인 필요 '+counts.uncertain+' · 만료 '+counts.expired+' · 진행/대기 '+(counts.pending+counts.running);
-   status(summary);
-   for(let k=0;k<req.length;k++){const s=states.find(x=>x.request_id===req[k]);const x=picked[k];const out=x.card.querySelector('[data-v3-register-result]');if(out&&s)out.textContent=reviewMessage(s);}
-   if(!counts.pending&&!counts.running)return;
-  }
+  await submitBaeminBatch(db,u,chosen,status,()=>{for(const x of picked)x.cb.checked=false;},(k,s)=>{const out=picked[k].card.querySelector('[data-v3-register-result]');if(out&&s)out.textContent=reviewMessage(s);});
  }catch(e){status(explain(e));}finally{selectedBusy=false;updateSelection();}
 }
 function prepareSelection(){
