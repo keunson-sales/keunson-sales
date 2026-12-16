@@ -29,7 +29,7 @@ def status(code, **extra):
 
 def process_snapshot():
     cmd = r"""$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8
-$all=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(chrome|chromium|python|pythonw)(\.exe)?$'} | Select-Object ProcessId,Name,CommandLine)
+$all=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(chrome|chromium|python|pythonw)(\.exe)?$'} | Select-Object ProcessId,ParentProcessId,Name,CommandLine)
 $b=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()
 ConvertTo-Json -InputObject @{processes=$all;boot=$b.ToString('o')} -Compress -Depth 4"""
     r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, timeout=25, creationflags=0x08000000)
@@ -43,17 +43,31 @@ ConvertTo-Json -InputObject @{processes=$all;boot=$b.ToString('o')} -Compress -D
 def running(snapshot):
     profile = os.path.normcase(str(PROFILE))
     root = os.path.normcase(str(ROOT))
+    runner = os.path.normcase(str(ROOT / "v3-startup-runner.py"))
+    rows = {item["ProcessId"]: item for item in snapshot["processes"]}
+    own = os.getpid()
+    # Windows venv pythonw.exe may launch a second pythonw.exe with the same
+    # script path. Ignore ONLY the current process and its matching Python
+    # launcher ancestors, not siblings or independently started collectors.
+    ignore = {own}
+    pid = rows.get(own, {}).get("ParentProcessId", os.getppid())
+    while pid in rows and pid not in ignore:
+        item = rows[pid]
+        command = os.path.normcase(item.get("CommandLine") or "")
+        if not re.fullmatch(r"pythonw?(?:\.exe)?", item.get("Name", ""), re.I) or runner not in command:
+            break
+        ignore.add(pid)
+        pid = item.get("ParentProcessId")
+    matches = []
     for item in snapshot["processes"]:
-        if item["ProcessId"] == os.getpid():
+        if item["ProcessId"] in ignore:
             continue
-        command = item.get("CommandLine")
-        if not command:
-            # An inaccessible unrelated system process is not proof of a V3 process.
-            continue
-        c = os.path.normcase(command)
-        if profile in c or (root in c and any(x in c for x in ("background-v3.py", "v3-startup-runner.py", "supervisor.py"))):
-            return True
-    return False
+        c = os.path.normcase(item.get("CommandLine") or "")
+        reason = ("V3_BROWSER_PROFILE" if profile in c else
+                  "V3_PYTHON_PROCESS" if root in c and any(x in c for x in ("background-v3.py", "v3-startup-runner.py", "supervisor.py")) else None)
+        if reason:
+            matches.append({"pid": item["ProcessId"], "name": item["Name"], "reason": reason})
+    return matches
 
 def check_lock(snapshot):
     lock = BASE / "pilot.lock"
@@ -92,12 +106,14 @@ def main():
     compile(adapter.read_bytes(), str(adapter), "exec")
     compile((ROOT / "background-v3.py").read_bytes(), str(ROOT / "background-v3.py"), "exec")
     snap = process_snapshot()
-    if running(snap):
-        status("V3_ALREADY_RUNNING")
+    found = running(snap)
+    if found:
+        status("V3_ALREADY_RUNNING", processes=found)
         return 0
     check_lock(snap)
-    if running(process_snapshot()):
-        status("V3_ALREADY_RUNNING")
+    found = running(process_snapshot())
+    if found:
+        status("V3_ALREADY_RUNNING", processes=found)
         return 0
     status("V3_STARTING", generation=51, target="baemin.watch")
     sys.argv = [str(ROOT / "background-v3.py"), *ARGS]
