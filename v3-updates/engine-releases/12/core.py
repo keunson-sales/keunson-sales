@@ -650,10 +650,14 @@ def total_on_screen(body):
 
 
 async def unique_click(page,label):
-    candidates=page.get_by_role('button',name=label,exact=True).or_(page.get_by_role('link',name=label,exact=True)).or_(page.get_by_text(label,exact=True))
-    candidates=candidates.filter(visible=True)
-    if await candidates.count()!=1:raise PilotError('READ_CONTROL_UNVERIFIED',{'control':label})
-    await candidates.click(timeout=5000)
+    for candidates in (page.get_by_role('button',name=label,exact=True).or_(page.get_by_role('link',name=label,exact=True)),page.get_by_text(label,exact=True)):
+        candidates=candidates.filter(visible=True)
+        n=await candidates.count()
+        if n==1:
+            await candidates.click(timeout=5000)
+            return
+        if n>1:raise PilotError('READ_CONTROL_UNVERIFIED',{'control':label})
+    raise PilotError('READ_CONTROL_UNVERIFIED',{'control':label})
 
 
 async def read_full_page(page,cfg,day,session):
@@ -662,6 +666,9 @@ async def read_full_page(page,cfg,day,session):
     total=total_on_screen(body)
     records,missing=full_order_payload(rows,day,cfg['baemin']['store_name'])
     if missing:
+        # Preserve already verified details even if expansion cannot proceed.
+        batch_write(cfg['baemin']['shop_id'],day,records)
+        journal_order_ids(ids,cfg['baemin']['shop_id'],day)
         await unique_click(page,'모두 펼쳐보기')
         deadline=asyncio.get_running_loop().time()+15
         while True:
