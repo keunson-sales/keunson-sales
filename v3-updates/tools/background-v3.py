@@ -76,7 +76,7 @@ def main():
     if active.get("generation") in (43,44,45,46,47,48,49,50):
         import hashlib
         adapter=root/"review-ops-v3.py"
-        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2",47:"9edb03065d6e809580d18c1abb13defc20e64c5fce65f0d3d47ec4c1e33ed10b",48:"6267656ea18873a1350796e0ebb3feba214a85e0f777967d27cd82d4086f8173",49:"f247983ddc8d97ee1f0791cf04c27632c0246d6e5703e03e0c17bea7b06f82dd",50:"050cefd6ebfa4b543ae9e296971dd5ba90ef81a8894a2dc1aa12cb78b43a0345"}[active["generation"]]:
+        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2",47:"9edb03065d6e809580d18c1abb13defc20e64c5fce65f0d3d47ec4c1e33ed10b",48:"6267656ea18873a1350796e0ebb3feba214a85e0f777967d27cd82d4086f8173",49:"f247983ddc8d97ee1f0791cf04c27632c0246d6e5703e03e0c17bea7b06f82dd",50:"d846c797354848642c2ed57f88ea72f0c8ec08a888e143dec0e765a930708c56"}[active["generation"]]:
             raise SystemExit("Install the matching verified review-ops-v3.py first.")
         compile(adapter.read_bytes(),str(adapter),"exec")
         os.environ["KEUNSON_V3_REVIEW_OPS"]=str(adapter)

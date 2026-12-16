@@ -308,9 +308,12 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
  const title=/광고\s*금액\s*수정/;
  // Post-submit inspection is distinct from edit validation. Do not assume every modal closes.
  if(action==='postState'||action==='confirm'){
-  const positive=/^(?:확인|적용|변경|수정|적용하기|변경하기|수정하기|예)$/;
-  const negative=/^(?:취소|아니요|돌아가기)$/;
-  const prompt=/(?:광고\s*금액|클릭당\s*(?:희망\s*)?광고\s*금액|입찰가|희망가).{0,100}(?:변경|수정|적용|설정).{0,65}(?:하시겠|할까요|하겠|하시나요|하시겠습니까|진행하시|하시려|맞나요|확인해)/;
+  const positive=/^(?:(?:네[,.]?\s*)?(?:확인|적용|변경|수정)(?:하기|할게요|하겠습니다|합니다|할래요)?|예|네)$/;
+  const negative=/^(?:취소|아니요|돌아가기|닫기|나중에)$/;
+  const blocked=/약관|동의|본인\s*인증|로그인|비밀번호|결제\s*수단|자동\s*결제|추가\s*결제|광고\s*(?:종료|중단|해지|시작|재개)|스마트\s*모드로\s*변경|광고\s*모드\s*변경/;
+  const subject=/(?:광고\s*(?:금액|비(?:\s*[·ㆍ/]\s*예산)?\s*설정)|클릭당\s*(?:희망\s*)?광고\s*금액|입찰가|희망가)/;
+  const prompt=/(?:변경|수정|적용|저장|설정).{0,70}(?:하시겠|할까요|하겠|하시나요|하시려|진행하시|맞나요|확인해|할게요|하시겠어요)|(?:변경|수정|적용|저장|설정)(?:할|하시겠)[^?？]{0,40}[?？]/;
+  const completed=/(?:변경|수정|적용|저장|설정)(?:이|가|을|를)?\s*(?:정상적으로\s*)?(?:완료|되었|됐|했습니다|하였습니다)/;
   const btns=[...document.querySelectorAll('button,[role=button]')].filter(e=>visible(e)&&!e.closest('[aria-hidden=true],[inert]'));
   const inputs=[...document.querySelectorAll('input[type=text]')].filter(visible);
   const bids=inputs.filter(e=>/^50원\s*~\s*1000원까지$/.test(e.placeholder));
@@ -318,19 +321,30 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
   const num=e=>Number(String(e?.value??'').replace(/,/g,''));
   const retained=bids.length===1&&budgets.length===1&&num(bids[0])===args.target&&num(budgets[0])===args.budget;
   const isBtn=e=>active(e)&&!e.closest('[aria-hidden=true],[inert]')&&getComputedStyle(e).pointerEvents!=='none';
-  const valid=[];
+  const dialogs=[...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]')].filter(e=>visible(e)&&!e.closest('[aria-hidden=true],[inert]'));
+  const valid=[],finished=[];
   for(const b of btns.filter(e=>isBtn(e)&&positive.test(norm(e.innerText)))){
-   for(let p=b.parentElement,i=0;p&&p!==document.body&&p!==document.documentElement&&i<8;p=p.parentElement,i++){
-    const t=norm(p.innerText),within=btns.filter(e=>p.contains(e));
-    if(!t||t.length>1100)break;
-    if(within.filter(e=>negative.test(norm(e.innerText))&&isBtn(e)).length!==1||within.filter(e=>positive.test(norm(e.innerText))&&isBtn(e)).length!==1)continue;
-    if(!prompt.test(t)||/약관|동의|본인\s*인증|자동\s*결제|결제\s*수단|광고\s*(?:종료|중단|해지)|스마트\s*모드로\s*변경/.test(t))break;
-    if([...p.querySelectorAll('input')].some(visible))break;
-    const targetShown=new RegExp('(?:^|[^0-9,])'+String(args.target)+'\\s*원').test(t);
+   for(let p=b.parentElement,i=0;p&&p!==document.body&&p!==document.documentElement&&i<10;p=p.parentElement,i++){
+    const t=norm(p.innerText),within=btns.filter(e=>p.contains(e)),isModal=dialogs.includes(p);
+    if(!t||t.length>1500)break;
+    if(within.filter(e=>positive.test(norm(e.innerText))&&isBtn(e)).length!==1)continue;
+    const cancel=within.filter(e=>negative.test(norm(e.innerText))&&isBtn(e)).length;
+    if(!isModal&&cancel!==1)continue;
+    if([...p.querySelectorAll('input')].some(visible))continue;
+    if(blocked.test(t))break;
+    const amounts=[...t.matchAll(/(?:^|[^0-9,])(\d[\d,]*)\s*원/g)].map(m=>Number(m[1].replace(/,/g,'')));
+    const targetShown=amounts.includes(args.target);
     const labelled=[...t.matchAll(/(?:클릭당\s*(?:희망\s*)?광고\s*금액|입찰가|희망가)\s*[:：]?\s*(\d[\d,]*)\s*원/g)].map(m=>Number(m[1].replace(/,/g,'')));
-    const money=[...t.matchAll(/월\s*예산\s*[:：]?\s*(\d[\d,]*)\s*원/g)].map(m=>Number(m[1].replace(/,/g,'')));
-    if((!retained&&!targetShown)||labelled.some(n=>n!==args.target)||money.some(n=>n!==args.budget))break;
-    valid.push({b,signature:t.slice(0,400)+'|'+norm(b.innerText)});break;
+    const money=[...t.matchAll(/(?:월\s*)?예산\s*[:：]?\s*(\d[\d,]*)\s*원/g)].map(m=>Number(m[1].replace(/,/g,'')));
+    if(labelled.some(n=>n!==args.target)||money.some(n=>n!==args.budget))break;
+    if(amounts.some(n=>![args.target,args.before,args.budget].includes(n)))break;
+    const identifiable=subject.test(t)&&(retained||targetShown);
+    const explicitAmount=isModal&&targetShown&&/(?:금액|설정값|입찰가)/.test(t);
+    if(!identifiable&&!explicitAmount)continue;
+    if(completed.test(t)&&!prompt.test(t)&&isModal){finished.push(p);break;}
+    if(!prompt.test(t))continue;
+    if(cancel!==1&&!isModal)continue;
+    valid.push({b,signature:t+'|'+norm(b.innerText)});break;
    }
   }
   const v=valid.length===1?valid[0]:null;
@@ -339,12 +353,11 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
    v.b.click();return true;
   }
   if(v)return {code:'CONFIRM_READY',signature:v.signature};
-  const dialogs=[...document.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')].filter(e=>visible(e)&&!e.closest('[aria-hidden=true],[inert]'));
+  if(finished.length===1&&valid.length===0)return {code:'SUCCESS_NOTICE'};
   const possible=btns.filter(e=>positive.test(norm(e.innerText))&&isBtn(e)).length;
-  // Do not click a generic confirmation or a browser security/login prompt.
-  if(dialogs.some(e=>!bids.some(b=>e.contains(b)))||valid.length>1)return {code:'UNRECOGNIZED_DIALOG',dialogs:Math.min(dialogs.length,9),buttons:Math.min(possible,9)};
-  if(bids.length||budgets.length)return {code:'EDIT_STILL_OPEN',dialogs:Math.min(dialogs.length,9),buttons:Math.min(possible,9)};
-  return {code:'DETAIL_VISIBLE',dialogs:Math.min(dialogs.length,9)};
+  if(dialogs.some(e=>!bids.some(b=>e.contains(b)))||valid.length>1)return {code:'UNRECOGNIZED_DIALOG',dialogs:dialogs.length,buttons:possible,details:dialogs.slice(0,4).map(d=>({text:norm(d.innerText).slice(0,500),buttons:btns.filter(b=>d.contains(b)).map(b=>norm(b.innerText).slice(0,80)).slice(0,10)}))};
+  if(bids.length||budgets.length)return {code:'EDIT_STILL_OPEN',dialogs:dialogs.length,buttons:possible};
+  return {code:'DETAIL_VISIBLE',dialogs:dialogs.length};
  }
  if(action==='open'){
   if(title.test(text)&&[...document.querySelectorAll('input[type=text]')].some(e=>visible(e)&&/^50원\s*~\s*1000원까지$/.test(e.placeholder)))throw Error('EDIT_ALREADY_OPEN');
@@ -555,7 +568,7 @@ async def bid_tick(page,db,cfg,checked,refresh,save_observation,report,stopping)
         while time.monotonic()<deadline:
             if stopping():raise PilotError('WATCH_STOPPING')
             post=await portal('postState',args)
-            if post.get('code')=='DETAIL_VISIBLE':break
+            if post.get('code') in ('DETAIL_VISIBLE','SUCCESS_NOTICE'):break
             if post.get('code')=='CONFIRM_READY' and not confirmed:
                 stage='CONFIRM_RECHECK'
                 await authorized()
@@ -570,7 +583,11 @@ async def bid_tick(page,db,cfg,checked,refresh,save_observation,report,stopping)
         log('BID_POST_APPLY_SCREEN','baemin.bid',{'post_state':post_code,'confirmed':confirmed,'dialog_count':post.get('dialogs') if post else None,'button_count':post.get('buttons') if post else None})
         # Do not dismiss or accept an unidentified confirmation. A normal
         # detail reload is allowed only when the editor/confirmation closed.
-        if post_code!='DETAIL_VISIBLE':raise PilotError('BID_POST_'+post_code)
+        if post_code not in ('DETAIL_VISIBLE','SUCCESS_NOTICE'):
+            try:await page.screenshot(path=str(BASE/'v3-bid-post-apply-latest.png'))
+            except Exception:pass
+            log('BID_POST_APPLY_DIAGNOSTIC','baemin.bid',{'stage':stage,'details':post.get('details',[]) if post else []})
+            raise PilotError('BID_POST_'+post_code)
         stage='RELOAD_VERIFY'
         await refresh()
         after=await wait_for(detail,lambda v:v and v.get('cpc')==target['price'] and v.get('budget')==before['budget'],20,'BID_READBACK_MISMATCH')

@@ -5,7 +5,7 @@
   "module": "v3.application",
   "files": {
     "core.py": "dcc3b84349a1053f209a454ae3b7bf966ae50d2bb0ca83491c9cfddf72416aed",
-    "pilot.py": "e970430689401121639be8f61c9708e48867c36e0881bc033148c4832e105f40",
+    "pilot.py": "c52bd3631b3eda8fb7c196a607b7486e83bc64c6b0ac029769c4c0133b9da242",
     "release_selftest.py": "516194e34e150000cf967c2eeb90e9d111f6550b1d5a2788f91cafc8823c5954"
   }
 }

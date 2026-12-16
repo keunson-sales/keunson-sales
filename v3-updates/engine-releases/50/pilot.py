@@ -9,7 +9,7 @@ ops=None
 if os.environ.get('KEUNSON_V3_REVIEW_OPS'):
  import importlib.util,hashlib,pathlib
  opath=pathlib.Path(os.environ['KEUNSON_V3_REVIEW_OPS'])
- if hashlib.sha256(opath.read_bytes()).hexdigest()!='050cefd6ebfa4b543ae9e296971dd5ba90ef81a8894a2dc1aa12cb78b43a0345':raise RuntimeError('V3_REVIEW_OPS_HASH')
+ if hashlib.sha256(opath.read_bytes()).hexdigest()!='d846c797354848642c2ed57f88ea72f0c8ec08a888e143dec0e765a930708c56':raise RuntimeError('V3_REVIEW_OPS_HASH')
  spec=importlib.util.spec_from_file_location('review_ops_v3',opath)
  ops=importlib.util.module_from_spec(spec)
  spec.loader.exec_module(ops)
