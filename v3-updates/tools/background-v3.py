@@ -66,15 +66,15 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
-    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42,43,44,45,46) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42,43,44,45,46))):raise SystemExit("Install Gen35 for combined watch.")
-    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42,43,44,45,46):raise SystemExit("Install Gen37 first.")
+    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42,43,44,45,46,47) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42,43,44,45,46,47))):raise SystemExit("Install Gen35 for combined watch.")
+    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42,43,44,45,46,47):raise SystemExit("Install Gen37 first.")
     os.environ.pop("KEUNSON_V3_REVIEW_OPS",None)
-    if active.get("generation") in (43,44,45,46):
+    if active.get("generation") in (43,44,45,46,47):
         import hashlib
         adapter=root/"review-ops-v3.py"
-        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2"}[active["generation"]]:
+        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2",47:"9edb03065d6e809580d18c1abb13defc20e64c5fce65f0d3d47ec4c1e33ed10b"}[active["generation"]]:
             raise SystemExit("Install the matching verified review-ops-v3.py first.")
         compile(adapter.read_bytes(),str(adapter),"exec")
         os.environ["KEUNSON_V3_REVIEW_OPS"]=str(adapter)
