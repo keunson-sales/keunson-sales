@@ -35,7 +35,7 @@ async def review_card_evidence(page):
       const score=/(?:별점|평점|별)\s*[:：]?\s*([1-5])(?:\s*점|(?:\s*\/\s*5))?|([1-5])\s*점(?:\s*만점)?/;
       const reply=/미답변|답변\s*등록|답변\s*작성|답변하기|답글\s*작성|답글\s*쓰기|답글쓰기|답글\s*달기|답글달기|답글\s*등록|댓글\s*작성|사장님\s*(?:답글|댓글|답변)|답변\s*완료|답글\s*수정|답변\s*수정/;
       const cards=new Map();
-      const leaves=Array.from(document.querySelectorAll('body *')).filter(e=>vis(e)&&/리뷰\s*번호/.test(tx(e))&&!Array.from(e.children).some(c=>vis(c)&&/리뷰\s*번호/.test(tx(c))));
+      const leaves=Array.from(document.querySelectorAll('body *')).filter(e=>/리뷰\s*번호/.test(e.textContent||'')&&!Array.from(e.children).some(c=>/리뷰\s*번호/.test(c.textContent||''))&&vis(e));
       for(const leaf of leaves.slice(0,300)){
         let n=leaf,best=null;
         for(let i=0;n&&i<12&&n!==document.body;i++,n=n.parentElement){
@@ -129,7 +129,7 @@ async def scan_baemin(engine,cfg,urls,target):
                     keys=tuple(sorted(r['review_id'] for r in review_data['cards']))
                     # Require at least one dated, identified card (or an
                     # explicit empty notice), stable across two observations.
-                    ready=bool(keys) or (review_data['explicit_empty'] and not review_data['review_ids_visible'])
+                    ready=(bool(keys) and len(keys)==review_data['review_ids_visible'] and all(r['rating'] is not None for r in review_data['cards'])) or (review_data['explicit_empty'] and not review_data['review_ids_visible'] and store_name_visible)
                     if ready and stable_ids==keys:break
                     stable_ids=keys if ready else None
                     if asyncio.get_running_loop().time()>=deadline:
@@ -183,7 +183,7 @@ async def scan_baemin(engine,cfg,urls,target):
                 replies=sum(r['reply_marker'] for r in cards)
                 result.update({'review_number_labels':review_data['review_number_labels'],'review_ids_visible':review_data['review_ids_visible'],'dated_cards':dated,'rated_cards':rated,'reply_marker_cards':replies,'date_text_count':review_data['dated_text_count'],'visible_controls':review_data['visible_controls'],'explicit_empty':review_data['explicit_empty'],'local_snapshot':True})
                 complete=dated>0 and dated==rated==review_data['review_ids_visible']
-                if not complete and not (review_data['explicit_empty'] and not review_data['review_ids_visible']):
+                if not complete and not (review_data['explicit_empty'] and not review_data['review_ids_visible'] and state['store_visible']):
                     log('REVIEW_DATA_PARTIAL' if dated else 'REVIEW_DATA_NOT_FOUND',module,result)
                     raise PilotError('REVIEW_CARD_FIELDS_UNVERIFIED',{'identified_cards':dated,'rated_cards':rated,'db_write':False})
                 log('REVIEW_LOCAL_CARD_READ',module,result)
