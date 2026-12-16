@@ -118,6 +118,8 @@ function createPreviewAdapter(){
  ];
  const clean=s=>String(s||'').replace(/\s+/g,'').toLowerCase();
  const family=s=>rules.findIndex(([re])=>re.test(clean(s)));
+ // Registered beverage/liquor names need no fryer time; do not change food classification.
+ const beverage=s=>/펩시|사이다|콜라|음료|맥주|소주/.test(s)||/^(?:\[주류\]|\[음료\])/.test(s)||/^(?:참이슬(?:후레쉬|후레시|오리지널)?|새로|카스(?:캔|병|라이트)?|테라(?:제로)?|처음처럼|진로|하이트|클라우드|켈리|생수|환타|스프라이트|웰치스|밀키스)(?:$|\(|\[|\d|병|캔|추가|신분증)/.test(s);
  const side=s=>{const i=family(s);return i<0?null:(rules[i][1]+30)/60};
  function classify(items){
    if(!Array.isArray(items)||!items.length)return {mainQuantity:0,sideWorkMinutes:0,unknown:1};
@@ -131,7 +133,7 @@ function createPreviewAdapter(){
      const main=/닭강정|빅손순살|순살치킨/.test(name)&&!/비조리/.test(name);
      if(kim){mainQuantity+=qty;sideWorkMinutes+=2.5*qty;comboCount+=qty}
      else if(main){mainQuantity+=qty*(/두마리|2마리/.test(name)?2:1);if(/새우강정/.test(name))add('새우강정',qty)}
-     else if(!add(name,qty)&&!/펩시|사이다|콜라|음료|맥주|소주|랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥|비조리/.test(name))unknown++;
+     else if(!add(name,qty)&&!beverage(name)&&!/랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥|비조리/.test(name))unknown++;
      for(const opt of Array.isArray(item.options)?item.options:[]){
        const s=clean(opt?.name);if(!s)continue;
        const q=Number(opt?.quantity??1);if(!Number.isInteger(q)||q<1||q>100){unknown++;continue}
