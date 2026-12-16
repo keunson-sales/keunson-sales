@@ -17,7 +17,7 @@
  * implemented in this module.
  */
 function createCongestionEngine(){
-  const defaults=Object.freeze({orders:35,main:35,side:20,paid:10});
+  const defaults=Object.freeze({orders:30,main:30,side:15,paid:25});
   const windows=[5,10,15], keys=Object.keys(defaults), MIN=60000;
   function normalizeWeights(input=defaults){
     const raw=Object.fromEntries(keys.map(k=>[k,Number(input[k]??defaults[k])]));
