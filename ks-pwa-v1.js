@@ -36,14 +36,16 @@ function controls(){
  if(c)c.disabled=busy||!remoteRegistered;
 }
 function decodeKey(k){return Uint8Array.from(atob(k.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-k.length%4)%4)),c=>c.charCodeAt(0));}
+function listStatus(t){const n=$("ksPwaListStatus");if(n)n.textContent=t;}
 function displayHistory(result){
  const host=$("ksPwaHistory");if(!host)return;host.replaceChildren();
  const list=result.history||[];
- if(!list.length){host.append(node("p","아직 이 기기의 서버 발송 내역이 없습니다."));return;}
+ listStatus((result.registered?"이 기기 연결됨":"이 기기 미등록")+" · 최근 "+list.length+"건 · "+new Date().toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})+" 확인");
+ if(!list.length){host.append(node("p",result.registered?"아직 실제 매장 이벤트 발송 내역이 없습니다.":"알림 설정에서 원격 알림을 연결해 주세요."));return;}
  const labels={accepted:"발송 서비스 접수",failed:"실패",expired:"구독 만료",uncertain:"결과 미확인",sending:"처리 결과 확인 필요"};
  for(const h of list){
   const row=node("div",undefined,"ksPwaLine");
-  const left=node("div");left.append(node("span",h.body||"알림"),node("p",new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})));
+  const left=node("div");const kindLabel=groups.flatMap(g=>g[1]).find(item=>item[0]===h.kind)?.[1];left.append(node("span",h.body||"알림"),node("p",(kindLabel?kindLabel+" · ":"")+new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})));
   row.append(left,node("span",labels[h.state]||"확인 필요"));host.append(row);
  }
 }
@@ -67,7 +69,7 @@ async function refreshRemote(init=false){
   else remoteStatus("아직 이 기기는 원격 알림 미등록입니다. 원격 알림 연결을 눌러 주세요.");
   const h=r.worker,n=$("ksPwaWorker");if(n)n.textContent=h?"네이버 연동 최근 확인: "+new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})+" · "+(h.state==="ok"&&Date.now()-Date.parse(h.checked_at)<900000?"정상":"확인 필요"):"네이버 발송 작업 확인 전";
   displayHistory(r);
- }catch{if(epoch===remoteEpoch&&u===owner)remoteStatus("원격 알림 서비스 확인 실패 · 잠시 후 다시 열어 주세요.");}
+ }catch{if(epoch===remoteEpoch&&u===owner){remoteStatus("원격 알림 서비스 확인 실패 · 잠시 후 다시 열어 주세요.");listStatus("발송 내역 조회 실패 · 새로고침을 눌러 주세요.");}}
  finally{controls();}
 }
 function saveRemoteSettings(){
@@ -132,14 +134,14 @@ async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isS
  remoteEpoch++;remoteKey=null;remoteRegistered=false;remoteOwner=null;
  if(!dialog){dialog=node('dialog');dialog.id='ksPwaDialog';document.body.append(dialog);}
  dialog.replaceChildren();
- const header=node('div',undefined,'ksPwaHeader');header.append(node('h2','알림 설정'),button('닫기',()=>dialog.close()));dialog.append(header);
+ const header=node('div',undefined,'ksPwaHeader');header.append(node('h2','알림'),button('닫기',()=>dialog.close()));dialog.append(header);
  dialog.append(node('p','원격 알림 2차: 네이버 상태 보고 연동. 리뷰·답글·운영 일정·수집 장애부터 발송하며 나머지는 준비 중입니다.','ksPwaNotice'));
  dialog.append(node('p',standalone()?'홈 화면 앱으로 실행 중':'아이폰: Safari 공유 → 홈 화면에 추가 → 앱으로 열기.'));
  const actions=node('div',undefined,'ksPwaButtons');
  if(installPrompt)actions.append(button('앱 설치',async()=>{const p=installPrompt;installPrompt=null;if(p)await p.prompt();}));
  actions.append(button('기기 알림 테스트',test),button('기본 설정 복원',()=>{try{saveSettings({...defaults});saveRemoteSettings();dialog.close();open();}catch{status('저장 실패');}}));dialog.append(actions);
  const remoteActions=node("div",undefined,"ksPwaButtons");
- for(const [id,label,fn] of [["ksPwaEnable","원격 알림 연결",enableRemote],["ksPwaServerTest","서버 발송 테스트",serverTest],["ksPwaDisable","연결 해제",disableRemote],["ksPwaRefresh","상태 새로고침",()=>refreshRemote()]]){
+ for(const [id,label,fn] of [["ksPwaEnable","원격 알림 연결",enableRemote],["ksPwaServerTest","서버 발송 테스트",serverTest],["ksPwaDisable","연결 해제",disableRemote],["ksPwaRefresh","상태 새로고침",()=>refreshRemote(!remoteKey)]]){
   const b=button(label,fn);b.id=id;remoteActions.append(b);
  }
  dialog.append(remoteActions);
@@ -148,8 +150,23 @@ async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isS
  const p=node('p','설정은 기기별로 저장됩니다. 원격 알림 연결 시 서버에도 반영합니다.');p.id='ksPwaStatus';p.setAttribute('role','status');dialog.append(p);
  const prefs=readSettings();for(const [title,items]of groups){dialog.append(node('h3',title));for(const [k,label]of items)dialog.append(line(k,label,prefs));}
  dialog.append(node('h3','야간 설정'),line('quiet_hours','00:00~07:00 일반 알림 제한',prefs),node('p','일반 알림은 07시 이후 발송합니다. 1시간 이상 PC 통신 중단 등 긴급 장애는 야간에도 발송합니다.'));
- dialog.append(node('h3','최근 서버 발송 내역'));
- const hist=node('div');hist.id='ksPwaHistory';dialog.append(hist);
+ const settings=node('section');settings.id='ksPwaSettingsPanel';
+ while(header.nextSibling)settings.append(header.nextSibling);
+ const tabs=node('div',undefined,'ksPwaButtons');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','알림 화면 선택');
+ const inbox=node('section');inbox.id='ksPwaInboxPanel';
+ const listButton=button('알림 목록',()=>switchPanel(true)),settingsButton=button('알림 설정',()=>switchPanel(false));
+ function switchPanel(showList){
+  inbox.hidden=!showList;settings.hidden=showList;
+  listButton.setAttribute('aria-pressed',String(showList));settingsButton.setAttribute('aria-pressed',String(!showList));
+  for(const [b,active] of [[listButton,showList],[settingsButton,!showList]]){b.style.fontWeight=active?'700':'400';b.style.borderBottom=active?'2px solid currentColor':'';}
+  dialog.scrollTop=0;
+ }
+ tabs.append(listButton,settingsButton);dialog.append(tabs);
+ const listHead=node('div',undefined,'ksPwaHeader');listHead.append(node('h3','최근 알림'),button('새로고침',()=>refreshRemote(!remoteKey)));inbox.append(listHead);
+ const listState=node('p','발송 내역 확인 중','ksPwaNotice');listState.id='ksPwaListStatus';listState.setAttribute('role','status');inbox.append(listState);
+ inbox.append(node('p','최근 서버 발송 내역 최대 20건입니다. 발송 서비스 접수는 실제 기기 표시와 다르며, 테스트 알림은 이 목록에 기록되지 않습니다.'));
+ const hist=node('div');hist.id='ksPwaHistory';inbox.append(hist);
+ dialog.append(inbox,settings);switchPanel(true);
  dialog.showModal();controls();refreshRemote(true);
 }
 function mount(){const host=$('ksHeaderActions');if(!host)return;let b=$('ksPwaOpen');if(!b){b=button('알림',open);b.id='ksPwaOpen';b.setAttribute('aria-label','경영관리 알림 설정');host.append(b);}b.hidden=!isSignedIn();if(!isSignedIn()){owner=null;if(dialog?.open)dialog.close();}}
