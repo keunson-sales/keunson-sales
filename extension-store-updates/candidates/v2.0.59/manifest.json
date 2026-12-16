@@ -2,13 +2,13 @@
   "schema": 1,
   "generation": 59,
   "version": "2.0.59",
-  "source_commit": "32d974385425df3db412d3af3b07cf848c06ef94",
+  "source_commit": "292d055b0a81feae3516372c9024218759237444",
   "files": [
     {
       "name": "manifest.json",
       "path": "extension-store-updates/releases/0059/manifest.json",
       "size": 1355,
-      "sha256": "f57979893495798b18584e4df483bf0b33ca3163a9c071a431605fe6e5e2d432"
+      "sha256": "450cbf6d879245132e4837411723e342d7b1604293cf7a782741200cbce383d7"
     },
     {
       "name": "pilot-worker.js",
