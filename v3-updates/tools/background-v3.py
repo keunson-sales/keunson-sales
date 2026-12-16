@@ -53,20 +53,23 @@ def browser_windows(desktop):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--date")
+    p.add_argument("--ad-write",action="store_true",help="Only after the V2 Baemin ad writer has stopped")
     p.add_argument("--watch",action="store_true",help="Keep the review tab and DB tab alive; refresh every ten minutes")
     p.add_argument("--target",choices=("baemin.scan","baemin.watch","baemin.ads","baemin.reviews","baemin.settlement"),default="baemin.scan")
     args=p.parse_args()
     from datetime import date
     day=date.fromisoformat(args.date).isoformat() if args.date else None
     if args.watch and args.target not in ("baemin.reviews","baemin.watch"):p.error("--watch requires baemin.reviews or baemin.watch")
+    if args.ad_write and args.target not in ("baemin.ads","baemin.watch"):p.error("--ad-write requires baemin.ads or baemin.watch")
     if args.date and args.target!='baemin.settlement':p.error('--date is only for settlement')
     root=Path(__file__).resolve().parent
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
-    if args.watch and (active.get("generation") not in (34,35,36) or (args.target=="baemin.watch" and active.get("generation") not in (35,36))):raise SystemExit("Install Gen35 for combined watch.")
+    if args.watch and (active.get("generation") not in (34,35,36,37) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37))):raise SystemExit("Install Gen35 for combined watch.")
+    if args.ad_write and active.get("generation")!=37:raise SystemExit("Install Gen37 first.")
     name="KeunsonV3Test_"+str(os.getpid())
     stop_file=root/("v3-review-stop-"+str(os.getpid())+".flag")
     stop_file.unlink(missing_ok=True)
@@ -93,6 +96,7 @@ def main():
             cmd=[sys.executable,"-u",str(root/"supervisor.py"),"run","auto",args.target,"--single-store-confirmed"]
             if day:cmd.extend(["--date",day])
             os.environ["PYTHONUTF8"]="1"
+            os.environ["KEUNSON_V3_AD_WRITE"]="1" if args.ad_write else "0"
             if args.watch:
                 os.environ["KEUNSON_V3_REVIEW_WATCH"]="1"
                 os.environ["KEUNSON_V3_STOP_FILE"]=str(stop_file)
