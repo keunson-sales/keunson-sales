@@ -1,0 +1,115 @@
+"""One-shot V3 test on a separate Windows desktop; no engine updates."""
+import argparse
+import ctypes as C
+from ctypes import wintypes as W
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import msvcrt
+
+U=C.WinDLL("user32",use_last_error=True)
+K=C.WinDLL("kernel32",use_last_error=True)
+class Startup(C.Structure):
+    _fields_=[("cb",W.DWORD),("lpReserved",W.LPWSTR),("lpDesktop",W.LPWSTR),
+              ("lpTitle",W.LPWSTR),("dwX",W.DWORD),("dwY",W.DWORD),
+              ("dwXSize",W.DWORD),("dwYSize",W.DWORD),("dwXCountChars",W.DWORD),
+              ("dwYCountChars",W.DWORD),("dwFillAttribute",W.DWORD),("dwFlags",W.DWORD),
+              ("wShowWindow",W.WORD),("cbReserved2",W.WORD),("lpReserved2",C.c_void_p),
+              ("hStdInput",W.HANDLE),("hStdOutput",W.HANDLE),("hStdError",W.HANDLE)]
+class Proc(C.Structure):
+    _fields_=[("hProcess",W.HANDLE),("hThread",W.HANDLE),("dwProcessId",W.DWORD),("dwThreadId",W.DWORD)]
+U.CreateDesktopW.argtypes=[W.LPCWSTR,W.LPCWSTR,C.c_void_p,W.DWORD,W.DWORD,C.c_void_p]
+U.CreateDesktopW.restype=W.HANDLE
+U.CloseDesktop.argtypes=[W.HANDLE]
+U.CloseDesktop.restype=W.BOOL
+K.CreateProcessW.argtypes=[W.LPCWSTR,W.LPWSTR,C.c_void_p,C.c_void_p,W.BOOL,W.DWORD,C.c_void_p,W.LPCWSTR,C.POINTER(Startup),C.POINTER(Proc)]
+K.CreateProcessW.restype=W.BOOL
+K.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD]
+K.WaitForSingleObject.restype=W.DWORD
+K.GetExitCodeProcess.argtypes=[W.HANDLE,C.POINTER(W.DWORD)]
+K.GetExitCodeProcess.restype=W.BOOL
+K.CloseHandle.argtypes=[W.HANDLE]
+K.CloseHandle.restype=W.BOOL
+ENUM=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+U.EnumDesktopWindows.argtypes=[W.HANDLE,ENUM,W.LPARAM]
+U.EnumDesktopWindows.restype=W.BOOL
+U.GetClassNameW.argtypes=[W.HWND,W.LPWSTR,C.c_int]
+U.GetClassNameW.restype=C.c_int
+
+def browser_windows(desktop):
+    found=[]
+    @ENUM
+    def inspect(hwnd,unused):
+        buf=C.create_unicode_buffer(256)
+        U.GetClassNameW(hwnd,buf,len(buf))
+        if buf.value=="Chrome_WidgetWin_1":found.append(1)
+        return True
+    if not U.EnumDesktopWindows(desktop,inspect,0):return 0
+    return len(found)
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--date",required=True)
+    args=p.parse_args()
+    from datetime import date
+    day=date.fromisoformat(args.date).isoformat()
+    root=Path(__file__).resolve().parent
+    if not (root/"supervisor.py").is_file():
+        raise SystemExit("Run from the V3 pilot directory.")
+    active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
+    if active.get("generation")!=22:
+        raise SystemExit("This one-shot test requires active Gen22.")
+    name="KeunsonV3Test_"+str(os.getpid())
+    desk=U.CreateDesktopW(name,None,None,0,0x01ff,None)
+    if not desk:raise C.WinError(C.get_last_error())
+    pi=Proc()
+    log=root/("background-test-"+day+".log")
+    # Normal headed Chromium, same V3 profile, no restriction bypass.
+    # Never switch the user's desktop; never retry a rejected portal.
+    print(json.dumps({"code":"DESKTOP_CREATED","date":day,"desktop":name}),flush=True)
+    try:
+        with log.open("wb") as out, open(os.devnull,"rb") as inp:
+            ih=msvcrt.get_osfhandle(inp.fileno())
+            oh=msvcrt.get_osfhandle(out.fileno())
+            os.set_handle_inheritable(ih,True)
+            os.set_handle_inheritable(oh,True)
+            si=Startup()
+            si.cb=C.sizeof(si)
+            si.lpDesktop="winsta0\\"+name
+            si.dwFlags=0x100
+            si.hStdInput=ih
+            si.hStdOutput=oh
+            si.hStdError=oh
+            cmd=[sys.executable,"-u",str(root/"supervisor.py"),"run","auto","baemin.settlement","--single-store-confirmed","--date",day]
+            os.environ["PYTHONUTF8"]="1"
+            command=C.create_unicode_buffer(subprocess.list2cmdline(cmd))
+            try:
+                ok=K.CreateProcessW(sys.executable,command,None,None,True,0x08000000,None,str(root),C.byref(si),C.byref(pi))
+                if not ok:raise C.WinError(C.get_last_error())
+            finally:
+                os.set_handle_inheritable(ih,False)
+                os.set_handle_inheritable(oh,False)
+            K.CloseHandle(pi.hThread)
+            pi.hThread=None
+            observed=0
+            while True:
+                observed=max(observed,browser_windows(desk))
+                result=K.WaitForSingleObject(pi.hProcess,250)
+                if result==0:break
+                if result!=258:raise C.WinError(C.get_last_error())
+            code=W.DWORD()
+            if not K.GetExitCodeProcess(pi.hProcess,C.byref(code)):
+                raise C.WinError(C.get_last_error())
+        print(log.read_text(encoding="utf-8",errors="replace"),end="",flush=True)
+        print(json.dumps({"code":"DESKTOP_TEST_FINISHED","child_exit":code.value,"chromium_windows_observed":observed,"date":day}),flush=True)
+        return code.value
+    finally:
+        if pi.hThread:K.CloseHandle(pi.hThread)
+        if pi.hProcess:K.CloseHandle(pi.hProcess)
+        U.CloseDesktop(desk)
+
+if __name__=="__main__":
+    sys.exit(main())
