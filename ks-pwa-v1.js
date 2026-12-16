@@ -37,6 +37,43 @@ function controls(){
 }
 function decodeKey(k){return Uint8Array.from(atob(k.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-k.length%4)%4)),c=>c.charCodeAt(0));}
 function listStatus(t){const n=$("ksPwaListStatus");if(n)n.textContent=t;}
+function noticeRoute(body='',tag='',kind=''){
+ const x=String(body)+' '+String(tag)+' '+String(kind);
+ if(/리뷰|답글|댓글|review|reply/i.test(x)&&!/수집|collect/i.test(x)){
+  if(/배민|baemin/i.test(x))return 'baemin';
+  if(/쿠팡|coupang/i.test(x))return 'coupang';
+  if(/요기요|yogiyo/i.test(x))return 'yogiyo';
+  return 'reviews';
+ }
+ if(/혼잡|매출 목표|매출 급감|sales_goal|sales_drop|congestion/i.test(x))return 'live';
+ if(/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
+ if(/광고 효율|ad_anomaly/i.test(x))return 'ads';
+ return 'notifications';
+}
+const routeNames=new Set(['baemin','coupang','yogiyo','reviews','live','home','ads','notifications']);
+let routePending=null,routeRunning=false;
+function requestNoticeRoute(value){
+ routePending=routeNames.has(value)?value:'notifications';
+ void consumeNoticeRoute();
+}
+async function consumeNoticeRoute(){
+ if(routeRunning||!routePending||!isSignedIn()||document.readyState!=='complete')return;
+ routeRunning=true;
+ try{
+  if(!await checkOwner()||!isSignedIn())return;
+  const r=routePending;routePending=null;
+  const sub={baemin:'cpBaemin',coupang:'cpCoupang',yogiyo:'ygTab',reviews:'rhTab'}[r];
+  const main=sub?'review':r==='live'?'realtime':r==='home'?'home':r==='ads'?'sales':null;
+  const tab=main&&document.querySelector('[data-main-tab="'+main+'"]');
+  if(!tab||(sub&&!$(sub)?.onclick)){await open();return}
+  if(dialog?.open)dialog.close();
+  tab.click();
+  if(sub){$(sub).click();if(r==='baemin')$('rvReload')?.click();}
+  if(r==='ads')Array.from(document.querySelectorAll('.ks1493nav button')).find(b=>b.textContent.trim()==='광고분석')?.click();
+  window.scrollTo(0,0);
+ }catch{await open()}finally{routeRunning=false;if(routePending&&isSignedIn())void consumeNoticeRoute();}
+}
+
 function displayHistory(result){
  const host=$("ksPwaHistory");if(!host)return;host.replaceChildren();
  const list=result.history||[];
@@ -46,7 +83,7 @@ function displayHistory(result){
  for(const h of list){
   const row=node("div",undefined,"ksPwaLine");
   const left=node("div");const kindLabel=groups.flatMap(g=>g[1]).find(item=>item[0]===h.kind)?.[1];left.append(node("span",h.body||"알림"),node("p",(kindLabel?kindLabel+" · ":"")+new Date(h.checked_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})));
-  row.append(left,node("span",labels[h.state]||"확인 필요"));host.append(row);
+  row.append(left,node("span",labels[h.state]||"확인 필요"));const dest=noticeRoute(h.body,"",h.kind);if(dest!=="notifications"){row.append(button("바로가기",()=>requestNoticeRoute(dest)));}host.append(row);
  }
 }
 async function refreshRemote(init=false){
@@ -170,8 +207,8 @@ async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isS
  dialog.showModal();controls();refreshRemote(true);
 }
 function mount(){const host=$('ksHeaderActions');if(!host)return;let b=$('ksPwaOpen');if(!b){b=button('알림',open);b.id='ksPwaOpen';b.setAttribute('aria-label','경영관리 알림 설정');host.append(b);}b.hidden=!isSignedIn();if(!isSignedIn()){owner=null;if(dialog?.open)dialog.close();}}
-function boot(){mount();const a=$('app');if(a)new MutationObserver(mount).observe(a,{attributes:true,attributeFilter:['class','hidden']});$('logout')?.addEventListener('click',()=>{if(owner){remote('disable').catch(()=>{});registration?.pushManager?.getSubscription().then(s=>s?.unsubscribe()).catch(()=>{});}remoteEpoch++;remoteRegistered=false;remoteKey=null;owner=null;if(dialog?.open)dialog.close();},true);if(new URL(location.href).searchParams.has('ksNotifications')){if(isSignedIn())open();else{const ob=new MutationObserver(()=>{if(isSignedIn()){ob.disconnect();open();}});if(a)ob.observe(a,{attributes:true,attributeFilter:['class','hidden']});}}}
+function boot(){mount();const a=$('app');if(a)new MutationObserver(mount).observe(a,{attributes:true,attributeFilter:['class','hidden']});$('logout')?.addEventListener('click',()=>{if(owner){remote('disable').catch(()=>{});registration?.pushManager?.getSubscription().then(s=>s?.unsubscribe()).catch(()=>{});}remoteEpoch++;remoteRegistered=false;remoteKey=null;owner=null;if(dialog?.open)dialog.close();},true);const url=new URL(location.href);if(url.searchParams.has('ksNotifications')){const r=url.searchParams.get('ksNoticeRoute')||'notifications';url.searchParams.delete('ksNotifications');url.searchParams.delete('ksNoticeRoute');history.replaceState(history.state,'',url);requestNoticeRoute(r);}if(a)new MutationObserver(()=>{if(isSignedIn()&&routePending)void consumeNoticeRoute();}).observe(a,{attributes:true,attributeFilter:['class','hidden']});window.addEventListener('load',()=>{void consumeNoticeRoute();},{once:true});}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
-navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='KS_OPEN_NOTIFICATIONS')open();});
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='KS_OPEN_NOTIFICATIONS')requestNoticeRoute(e.data.route||'notifications');});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();
