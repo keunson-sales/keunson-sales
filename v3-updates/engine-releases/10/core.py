@@ -1,0 +1,447 @@
+"""Common browser and local diagnostic core."""
+import argparse
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.async_api import async_playwright
+
+VERSION = '0.3.10-order-table-pilot'
+BASE = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'KeunsonUnifiedV3'
+APP = 'https://keunson-sales.github.io/keunson-sales/'
+ORIGINS = {'management':'https://keunson-sales.github.io', 'baemin':'https://self.baemin.com', 'coupang':'https://store.coupangeats.com', 'yogiyo':'https://ceo.yogiyo.co.kr'}
+MODULES = {f'{p}.{f}': 'NOT_IMPLEMENTED' for p in ('baemin','coupang','yogiyo') for f in ('reviews','ads','reply')}
+MODULES.update({'baemin.ads':'MANUAL_SCREEN_PILOT', 'baemin.reviews':'MANUAL_SCREEN_PILOT', 'yogiyo.reviews':'MANUAL_SCREEN_PILOT', 'baemin.bid':'NOT_IMPLEMENTED', 'coupang.ads':'EXISTING_EXTENSION_READ_ONLY', 'coupang.reviews':'EXISTING_EXTENSION_READ_ONLY'})
+# A broad word match is evidence of ambiguity, not proof of a blocked page.
+RESTRICTION_RULES = {
+    'ABNORMAL_ACTIVITY_NOTICE': re.compile(r'비정상\s*동작(?:이)?\s*감지', re.I),
+    'TEMPORARY_ACCESS_NOTICE': re.compile(r'(?:서비스\s*)?(?:이용|접속|접근)(?:이|이용이)?\s*(?:일시적으로\s*|잠시\s*)?제한(?:되었|됐|돼요|됩니다|되어|되었습니다|됩니다)', re.I),
+    'REQUEST_LIMIT_NOTICE': re.compile(r'과도한\s*요청|요청이\s*너무\s*많', re.I),
+    'HTTP_ERROR_TITLE': re.compile(r'^\s*(?:403\s+Forbidden|429\s+Too Many Requests|Access Denied|Forbidden|Too Many Requests|10057)\s*$', re.I | re.M),
+}
+RESTRICT = re.compile(r'\b10057\b|비정상\s*동작|접근(?:이)?\s*제한|접속(?:이)?\s*제한|이용(?:이)?\s*제한|과도한 요청|요청이 너무 많|잠시\s*후 다시 시도|too many requests|access denied|forbidden', re.I)
+
+AUTH = re.compile(r'/login(?:/|$)|/signin(?:/|$)|/auth(?:/|$)', re.I)
+
+class PilotError(Exception):
+    def __init__(self, code, details=None):
+        super().__init__(code)
+        self.details = details or {}
+
+
+def restriction_evidence(text, status=None):
+    markers = [key for key, rule in RESTRICTION_RULES.items() if rule.search(text)]
+    if status in (403, 429): markers.append('HTTP_'+str(status))
+    if markers: return 'PORTAL_RESTRICTED', markers
+    if RESTRICT.search(text): return 'PORTAL_REVIEW_REQUIRED', ['AMBIGUOUS_NOTICE']
+    return None, []
+
+
+def screen_evidence(text, status=None):
+    code, markers = restriction_evidence(text, status)
+    compact = re.sub(r'\s+', '', text)
+    return {'http_status':status, 'restriction_code':code, 'markers':markers,
+            'text_length':len(text), 'campaign_heading': '우리가게클릭' in compact,
+            'ad_cost_label':'광고비' in compact, 'cpc_label':'클릭당희망광고금액' in compact,
+            'budget_label':'예산' in compact, 'spend_label':'사용금액' in compact,
+            'review_marker':'리뷰번호' in compact}
+
+
+def utc(): return datetime.now(timezone.utc).isoformat()
+
+def origin(url):
+    u=urlsplit(url)
+    return f'{u.scheme}://{u.netloc}'
+
+def config():
+    path=Path(os.environ.get('KEUNSON_V3_CONFIG', str(Path(__file__).with_name('config.json'))))
+    cfg=json.loads(path.read_text(encoding='utf-8-sig'))
+    b=cfg['baemin']
+    if not re.fullmatch(r'\d{1,30}', str(b['shop_id'])) or not re.fullmatch(r'\d{1,30}', str(b['campaign_id'])): raise PilotError('CONFIG_INVALID')
+    if not isinstance(b['store_name'], str) or not b['store_name'].strip(): raise PilotError('CONFIG_INVALID')
+    return cfg
+
+def routes(cfg):
+    b=cfg['baemin']; prefix=ORIGINS['baemin']+'/shops/'+str(b['shop_id'])
+    return {'management':APP, 'baemin.ads':prefix+'/ad/campaign/'+str(b['campaign_id']), 'baemin.reviews':prefix+'/reviews', 'yogiyo.reviews':ORIGINS['yogiyo']+'/reviews', 'baemin.settlement':ORIGINS['baemin']+'/orders/history'}
+
+def log(code, module, result=None):
+    # Fixed fields only. No HTML, URLs, cookies, review IDs, customer data or exception text.
+    BASE.mkdir(parents=True, exist_ok=True)
+    row={'version':VERSION,'at':utc(),'module':module,'code':code,'result':result or {}}
+    with sqlite3.connect(BASE/'pilot.sqlite',timeout=5) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at TEXT NOT NULL, module TEXT NOT NULL, code TEXT NOT NULL, result TEXT NOT NULL)')
+        db.execute('INSERT INTO events(at,module,code,result) VALUES(?,?,?,?)',(row['at'],module,code,json.dumps(row['result'],ensure_ascii=False)))
+        db.execute('DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 200)')
+    print(json.dumps(row, ensure_ascii=False),flush=True)
+    return row
+
+class Engine:
+    def __init__(self,pw,profile,mode='chromium',headed=False,executable=None):
+        self.pw=pw;self.profile=profile;self.mode=mode;self.headed=headed;self.executable=executable;self.pages={};self.responses={};self.ctx=None;self.lock=asyncio.Lock()
+    async def start(self):
+        opts={'headless':not self.headed,'viewport':{'width':1280,'height':900},'locale':'ko-KR','timezone_id':'Asia/Seoul','accept_downloads':False}
+        if self.headed:
+            opts.pop('viewport');opts['no_viewport']=True
+        if self.executable: opts['executable_path']=self.executable
+        elif self.mode=='chromium':opts['channel']='chromium'
+        self.ctx=await self.pw.chromium.launch_persistent_context(str(self.profile),**opts)
+        self.ctx.set_default_timeout(12000)
+        return self
+    async def page(self,key,url):
+        async with self.lock:
+            p=self.pages.get(key)
+            if not p or p.is_closed():
+                p=self.ctx.pages[0] if not self.pages and self.ctx.pages and self.ctx.pages[0].url=='about:blank' else await self.ctx.new_page()
+                self.pages[key]=p
+                response=await p.goto(url,wait_until='domcontentloaded',timeout=25000)
+                self.responses[key]=response.status if response else None
+            return p
+    async def close(self):
+        try:
+            if self.ctx: await self.ctx.close()
+        finally:
+            self.ctx=None
+            self.pages.clear()
+            self.responses.clear()
+
+async def guard(page, expected, status=None):
+    if status in (403,429):
+        raise PilotError('PORTAL_RESTRICTED', {'http_status':status,'markers':['HTTP_'+str(status)]})
+    if origin(page.url)!=expected: raise PilotError('ORIGIN_OR_AUTH_REQUIRED')
+    if AUTH.search(urlsplit(page.url).path) or await page.locator('input[type=password]:visible').count(): raise PilotError('LOGIN_REQUIRED')
+    text=await page.locator('body').inner_text(timeout=12000)
+    if expected != ORIGINS['management']:
+        code, markers=restriction_evidence(text,status)
+        if code: raise PilotError(code, screen_evidence(text,status))
+    return text
+
+
+# Long-lived page manager. Only management is approved for unattended use in this pilot.
+# Delivery portals stay manual until permission and compatibility are established.
+from contextlib import asynccontextmanager, closing
+
+class PageManager:
+    def __init__(self, engine):
+        self.engine = engine
+        self.locks = {}
+        self.states = {}
+        self.closing = False
+
+    @asynccontextmanager
+    async def task(self, key, url):
+        if key != 'management' or url != APP:
+            raise PilotError('PORTAL_AUTOMATION_REVIEW_REQUIRED')
+        lock = self.locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            if self.closing:
+                raise PilotError('ENGINE_DRAINING')
+            if self.states.get(key) == 'BLOCKED':
+                raise PilotError('PAGE_REVIEW_REQUIRED')
+            self.states[key] = 'RUNNING'
+            try:
+                page = await self.engine.page(key, url)
+                await guard(page, ORIGINS['management'], self.engine.responses.get(key))
+                yield page
+                self.states[key] = 'READY'
+            except PilotError as e:
+                self.states[key] = 'BLOCKED' if str(e) in ('PORTAL_RESTRICTED', 'PORTAL_REVIEW_REQUIRED', 'LOGIN_REQUIRED', 'ORIGIN_OR_AUTH_REQUIRED') else 'ERROR'
+                raise
+            except BaseException:
+                self.states[key] = 'ERROR'
+                raise
+
+    async def close(self):
+        self.closing = True
+        # Drain owned page tasks before shutting down the shared context.
+        for lock in self.locks.values():
+            async with lock:
+                pass
+        await self.engine.close()
+
+    def status(self):
+        return {'pages': len(self.engine.pages), 'states': dict(self.states), 'draining': self.closing}
+
+# A single, owner-driven connection check. It never navigates a portal, reads
+# review/advertising data, submits forms, or retries an access restriction.
+PORTAL_NAMES = ('baemin', 'coupang', 'yogiyo')
+PORTAL_CHOICES = {'1':'MANUAL_READY', '2':'LOGIN_REQUIRED', '3':'PORTAL_RESTRICTED', '4':'OTHER_ERROR', '0':'NOT_CHECKED'}
+
+def portal_links(cfg):
+    return {'baemin':routes(cfg)['baemin.ads'],
+            'coupang':ORIGINS['coupang']+'/merchant/management/reviews',
+            'yogiyo':ORIGINS['yogiyo']+'/reviews'}
+
+def portal_report(urls, choices):
+    if len(choices)!=3 or any(c not in PORTAL_CHOICES for c in choices):
+        raise PilotError('INVALID_MANUAL_CHOICES')
+    result={}
+    for platform,choice in zip(PORTAL_NAMES,choices):
+        paths=[urlsplit(u).path for u in urls if origin(u)==ORIGINS[platform]]
+        seen=bool(paths)
+        code=PORTAL_CHOICES[choice]
+        if code=='MANUAL_READY' and not any(not AUTH.search(path) and path not in ('','/') for path in paths):
+            code='SCREEN_NOT_CONFIRMED'
+        result[platform]={'code':code,'origin_seen':seen,'automatic_access':'NOT_VERIFIED','store_verified':False}
+    return {'platforms':result,'manual_only':True,'db_write':False,'portal_requests_by_program':False}
+
+def save_portal_report(result):
+    BASE.mkdir(parents=True,exist_ok=True)
+    dest=BASE/'portal-readiness.json'; tmp=dest.with_suffix('.tmp')
+    tmp.write_text(json.dumps({'at':utc(),**result},ensure_ascii=False),encoding='utf8')
+    os.replace(tmp,dest)
+
+
+def parse_portal_choices(value):
+    value=value.strip()
+    return list(value) if re.fullmatch(r'[0-4]{3}',value) else value.split()
+
+def extension_freshness(code, timestamp, now=None):
+    if code != 'DB_VERIFIED':
+        return 'NOT_VERIFIED'
+    try:
+        now=now or datetime.now(timezone.utc)
+        stamp=datetime.fromisoformat(timestamp.replace('Z','+00:00'))
+        age=(now-stamp).total_seconds()
+        return 'FRESH' if 0 <= age <= 900 else 'STALE'
+    except (ValueError, TypeError, AttributeError):
+        return 'UNKNOWN'
+
+async def coupang_saved_data(page):
+    """Read only owner-scoped management records; never open a delivery portal."""
+    if origin(page.url)!=ORIGINS['management']:
+        raise PilotError('MANAGEMENT_ORIGIN_REQUIRED')
+    data=await page.evaluate("""async () => {
+      const db=window.__ksRealtimeClient;
+      if(!db)return {code:'MANAGEMENT_NOT_READY'};
+      const {data:auth,error}=await db.auth.getSession();
+      const owner=auth?.session?.user?.id;
+      if(error||!owner)return {code:'LOGIN_REQUIRED'};
+      const day=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+      const since=new Date(Date.now()-15*60000).toISOString();
+      const devices=await db.from('ks_pc_transfer_pilot_v1')
+        .select('collector_status,collector_status_at')
+        .eq('owner_id',owner).eq('enabled',true)
+        .gte('collector_status_at',since).limit(2);
+      const ad=await db.from('ks_cloud_ad_observations_v1')
+        .select('observed_at,period_start,period_type,cumulative_spend,ad_sales,ad_orders,ad_impressions,ad_clicks,vat_basis')
+        .eq('user_id',owner).eq('platform','coupang').eq('collection_source','pc')
+        .eq('period_type','day').eq('period_start',day)
+        .order('observed_at',{ascending:false}).limit(1);
+      const review=await db.from('store_coupang_reviews')
+        .select('updated_at').eq('user_id',owner)
+        .order('updated_at',{ascending:false}).limit(1);
+      const d=devices.data?.length===1&&!devices.error?devices.data[0]:null;
+      const clean=x=>x?{code:x.code||null,enabled:x.enabled===true,last_success:x.last_success||null}:null;
+      return {code:'READ_ONLY',day,device_state:devices.error?'READ_ERROR':!d?(devices.data?.length>1?'MULTIPLE_ACTIVE':'NO_FRESH_DEVICE'):'ONE_ACTIVE',
+        status_at:d?.collector_status_at||null,extension_version:d?.collector_status?.version||null,
+        ads:clean(d?.collector_status?.ads?.coupang),reviews:clean(d?.collector_status?.reviews?.coupang),
+        platform_health:{baemin:{ads:clean(d?.collector_status?.ads?.baemin),reviews:clean(d?.collector_status?.reviews?.baemin)},yogiyo:{ads:clean(d?.collector_status?.ads?.yogiyo),reviews:clean(d?.collector_status?.reviews?.yogiyo)}},
+        ad_record:ad.error?null:ad.data?.[0]||null,ad_read_error:!!ad.error,
+        review_updated_at:review.error?null:review.data?.[0]?.updated_at||null,review_read_error:!!review.error};
+    }""")
+    if data.get('code')!='READ_ONLY':
+        return {'code':data.get('code','READ_ERROR'),'db_write':False,'portal_requests':0}
+    for key in ('ads','reviews'):
+        item=data.get(key)
+        if isinstance(item,dict):
+            item['freshness']=extension_freshness(item.get('code'),item.get('last_success'))
+    for platform in (data.get('platform_health') or {}).values():
+        for item in platform.values():
+            if isinstance(item,dict):
+                item['freshness']=extension_freshness(item.get('code'),item.get('last_success'))
+    data.update({'source':'existing_extension_saved_records','db_write':False,
+                 'portal_requests':0,'remote_commands':0,'reply':'NOT_IMPLEMENTED'})
+    return data
+
+
+# Offline-testable screen classification; no clicks, navigation, reloads or writes.
+# Exact known labels are intentionally conservative; unknown dialogs fail closed.
+def screen_state(target, text, dialogs, path_ok, store_ok):
+    restriction, markers = restriction_evidence(text)
+    if restriction:
+        return {'state':restriction,'markers':markers,'write_ready':False}
+    compact=re.sub(r'\s+','',text)
+    if not path_ok:
+        state='WRONG_SCREEN'
+    elif dialogs:
+        state='DIALOG_REVIEW_REQUIRED'
+    elif not store_ok:
+        state='STORE_UNVERIFIED'
+    elif target.endswith('.ads'):
+        labels=('우리가게클릭','입찰가','클릭당희망광고금액')
+        state='READ_LABELS_PRESENT' if any(x in compact for x in labels) and ('광고비' in compact or '사용금액' in compact) else 'LAYOUT_OR_LOADING_UNVERIFIED'
+    elif target.endswith('.reviews'):
+        empty=any(x in compact for x in ('리뷰가없습니다','등록된리뷰가없습니다','작성된리뷰가없습니다'))
+        review=any(x in compact for x in ('리뷰번호','리뷰관리','리뷰목록','리뷰답변'))
+        state='EMPTY_NOTICE_PRESENT' if empty else 'REVIEW_LABELS_PRESENT' if review else 'LAYOUT_OR_LOADING_UNVERIFIED'
+    else:
+        state='UNKNOWN_TARGET'
+    return {'state':state,'dialog_count':len(dialogs),'path_matches':bool(path_ok),'store_visible':bool(store_ok),'write_ready':False,'coverage_verified':False}
+
+async def manual_screen_state(page, target, expected_url, store_name):
+    platform=target.split('.')[0]
+    if platform not in ('baemin','yogiyo') or origin(page.url)!=ORIGINS[platform]:
+        raise PilotError('ORIGIN_OR_AUTH_REQUIRED')
+    text=await guard(page,ORIGINS[platform])
+    dialogs=await page.locator('[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]:visible, [aria-modal=true]:visible').count()
+    path_ok=urlsplit(page.url).path.rstrip('/')==urlsplit(expected_url).path.rstrip('/')
+    store_ok=bool(store_name) and ''.join(store_name.split()) in ''.join(text.split())
+    result=screen_state(target,text,[True]*min(dialogs,100),path_ok,store_ok)
+    result.update({'manual_only':True,'portal_requests_by_program':False,'db_write':False})
+    return result
+
+
+# V3 settlement staging: operator-opened rendered details only.
+# No automatic portal navigation, clicks, retries, or production database writes.
+from datetime import date, timedelta
+
+
+def settlement_day(value=None):
+    # Fixed KST offset avoids a tzdata dependency on Windows.
+    from datetime import timedelta
+    today=(datetime.now(timezone.utc)+timedelta(hours=9)).date()
+    try: day=date.fromisoformat(value) if value else today-timedelta(days=1)
+    except ValueError: raise PilotError('INVALID_SETTLEMENT_DATE') from None
+    if day>=today: raise PilotError('INVALID_SETTLEMENT_DATE')
+    return day.isoformat()
+
+
+def settlement_record(text, target_day, store):
+    code,_=restriction_evidence(text)
+    if code: raise PilotError(code)
+    def one(label, pattern):
+        values=re.findall(r'(?m)^\s*(?:'+label+r')\s*[:：]?\s*('+pattern+r')\s*$',text)
+        if len(values)!=1: raise PilotError('SETTLEMENT_FIELD_UNVERIFIED',{'field':label})
+        return values[0]
+    if not store or ''.join(store.split()) not in ''.join(text.split()):
+        raise PilotError('STORE_UNVERIFIED')
+    oid=one('주문번호|주문 번호',r'[A-Za-z0-9-]{5,40}')
+    ds=one('주문일시|주문 일시|주문일자|주문 일자|주문일',r'\d{4}[.\-/]\s*\d{1,2}[.\-/]\s*\d{1,2}\.?\s*(?:(?:오전|오후)\s*)?(?:\d{1,2}:\d{2}(?::\d{2})?)?')
+    y,m,d=map(int,re.findall(r'\d+',ds)[:3])
+    try: actual=date(y,m,d).isoformat()
+    except ValueError: raise PilotError('INVALID_ORDER_DATE') from None
+    if actual!=target_day: raise PilotError('ORDER_DATE_MISMATCH')
+    gross=int(one('주문금액|주문 금액',r'[0-9][0-9,]*\s*원').replace(',','').replace('원','').strip())
+    net=int(one(r'입금예정금액(?:\s*\([^\n]*\))?|입금 예정 금액',r'[-+]?[0-9][0-9,]*\s*원').replace(',','').replace('원','').strip())
+    if gross>100000000 or abs(net)>100000000: raise PilotError('AMOUNT_UNVERIFIED')
+    return {'order_id':oid,'order_date':actual,'gross':gross,'net':net}
+
+
+def stage_settlement(record, shop_id, path=None):
+    if path is None:
+        BASE.mkdir(parents=True,exist_ok=True);path=BASE/'v3-settlement-stage.sqlite'
+    with closing(sqlite3.connect(path,timeout=3)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS stage(shop_id TEXT, order_id TEXT, order_date TEXT, gross INTEGER, net INTEGER, captured_at TEXT, PRIMARY KEY(shop_id,order_id))')
+        key=(str(shop_id),record['order_id']); fields=(record['order_date'],record['gross'],record['net'])
+        old=db.execute('SELECT order_date,gross,net FROM stage WHERE shop_id=? AND order_id=?',key).fetchone()
+        if old is not None and old!=fields: raise PilotError('STAGED_ORDER_CONFLICT')
+        if old is None: db.execute('INSERT INTO stage VALUES(?,?,?,?,?,?)',(*key,*fields,utc()))
+        n,gross,net=db.execute('SELECT COUNT(*),COALESCE(SUM(gross),0),COALESCE(SUM(net),0) FROM stage WHERE shop_id=? AND order_date=?',(str(shop_id),record['order_date'])).fetchone()
+    return {'state':'LOCAL_STAGED' if old is None else 'ALREADY_STAGED','day':record['order_date'],'count':n,'gross':gross,'net':net,'coverage_verified':False,'db_write':False,'local_stage_write':old is None}
+
+
+async def capture_settlement(page,cfg,day):
+    # Guard the page before reading a unique visible detail; do not combine a
+    # list row from one order with a settlement total from another order.
+    if origin(page.url)!=ORIGINS['baemin'] or urlsplit(page.url).path.rstrip('/')!='/orders/history':
+        raise PilotError('WRONG_SETTLEMENT_SCREEN')
+    body=await guard(page,ORIGINS['baemin'])
+    dialogs=page.locator('[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]:visible, [aria-modal=true]:visible')
+    n=await dialogs.count()
+    if n>1: raise PilotError('DETAIL_SCOPE_UNVERIFIED')
+    text=await dialogs.first.inner_text(timeout=5000) if n==1 else body
+    # Only retain explicitly verified financial fields, never raw customer text.
+    row=settlement_record(text,day,cfg['baemin']['store_name'])
+    return stage_settlement(row,cfg['baemin']['shop_id'])
+
+ 
+# V3-only coverage journal. A visible list is not proof of full-day coverage.
+def observe_order_list(rows, day, store, shop_id, path=None):
+    if path is None:
+        BASE.mkdir(parents=True,exist_ok=True);path=BASE/'v3-settlement-stage.sqlite'
+    ids=set(); skipped=0
+    for text in rows:
+        code,_=restriction_evidence(text)
+        if code:raise PilotError(code)
+        if not store or ''.join(store.split()) not in ''.join(text.split()):
+            skipped+=1;continue
+        oid=re.findall(r'(?m)^\s*(?:주문번호|주문 번호)\s*[:：]?\s*([A-Za-z0-9-]{5,40})\s*$',text)
+        dates=re.findall(r'(?m)^\s*(?:주문일시|주문 일시|주문일자|주문 일자|주문일)\s*[:：]?\s*(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})',text)
+        try:valid=len(dates)==1 and date(*map(int,dates[0])).isoformat()==day
+        except ValueError:valid=False
+        if len(oid)!=1 or not valid:skipped+=1;continue
+        ids.add(oid[0])
+    if not ids:raise PilotError('ORDER_LIST_UNVERIFIED',{'visible_rows':len(rows),'unverified_rows':skipped})
+    with closing(sqlite3.connect(path,timeout=3)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS expected(shop_id TEXT,order_date TEXT,order_id TEXT,PRIMARY KEY(shop_id,order_date,order_id))')
+        db.executemany('INSERT OR IGNORE INTO expected VALUES(?,?,?)',[(str(shop_id),day,i) for i in ids])
+    return {**settlement_progress(shop_id,day,path),'observed_this_read':len(ids),'unverified_rows':skipped}
+
+
+def settlement_progress(shop_id, day, path=None):
+    if path is None:
+        BASE.mkdir(parents=True,exist_ok=True);path=BASE/'v3-settlement-stage.sqlite'
+    with closing(sqlite3.connect(path,timeout=3)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS expected(shop_id TEXT,order_date TEXT,order_id TEXT,PRIMARY KEY(shop_id,order_date,order_id))')
+        db.execute('CREATE TABLE IF NOT EXISTS stage(shop_id TEXT, order_id TEXT, order_date TEXT, gross INTEGER, net INTEGER, captured_at TEXT, PRIMARY KEY(shop_id,order_id))')
+        key=(str(shop_id),day)
+        expected={r[0] for r in db.execute('SELECT order_id FROM expected WHERE shop_id=? AND order_date=?',key)}
+        saved=list(db.execute('SELECT order_id,gross,net FROM stage WHERE shop_id=? AND order_date=?',key))
+    matched=expected&{r[0] for r in saved}
+    return {'state':'LOCAL_PROGRESS','day':day,'observed_count':len(expected),'matched_count':len(matched),'missing_count':len(expected-matched),'staged_count':len(saved),'gross':sum(r[1] for r in saved),'net':sum(r[2] for r in saved),'coverage_verified':False,'db_write':False}
+
+
+
+# Headers identify columns; values need not repeat the header or store name.
+def parse_order_table(rows, day, store):
+    def compact(s):return re.sub(r'\s+','',s)
+    header=None; ids=set(); verified=set(); rejected=0
+    for cells in rows:
+        if not isinstance(cells,list) or not all(isinstance(x,str) for x in cells):continue
+        labels=[compact(x) for x in cells]
+        if '주문번호' in labels and any(x in labels for x in ('주문시각','주문일시','주문일자')):
+            idcols=[i for i,x in enumerate(labels) if x=='주문번호']
+            datecols=[i for i,x in enumerate(labels) if x in ('주문시각','주문일시','주문일자')]
+            storecols=[i for i,x in enumerate(labels) if x in ('가게명','매장명','가게','매장')]
+            header=(idcols[0],datecols[0],storecols[0] if len(storecols)==1 else None,len(cells)) if len(idcols)==len(datecols)==1 else None
+            continue
+        if not header:continue
+        oi,di,si,width=header
+        if len(cells)!=width:continue
+        candidates=re.findall(r'(?m)^\s*([A-Z0-9-]{5,40})\s*$',cells[oi])
+        ds=re.findall(r'(?<!\d)(\d{4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)',cells[di])
+        try:valid=len(ds)==1 and date(*map(int,ds[0])).isoformat()==day
+        except ValueError:valid=False
+        if len(candidates)!=1 or not valid:rejected+=1;continue
+        oid=candidates[0];ids.add(oid)
+        if si is not None and store and compact(cells[si])==compact(store):verified.add(oid)
+    return ids,verified,rejected
+
+
+async def capture_order_list(page,cfg,day):
+    if origin(page.url)!=ORIGINS['baemin'] or urlsplit(page.url).path.rstrip('/')!='/orders/history':
+        raise PilotError('WRONG_SETTLEMENT_SCREEN')
+    body=await guard(page,ORIGINS['baemin'])
+    if await page.locator('[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]:visible, [aria-modal=true]:visible').count():
+        raise PilotError('DIALOG_REVIEW_REQUIRED')
+    rows=await page.evaluate("""() => {
+      const visible=e=>!!(e.getClientRects().length && getComputedStyle(e).visibility!=='hidden' && getComputedStyle(e).display!=='none');
+      return Array.from(document.querySelectorAll('tr,[role=row]')).filter(visible).slice(0,1001)
+        .map(r=>Array.from(r.children).filter(c=>visible(c)&&c.matches('td,th,[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]')).map(c=>(c.innerText||'').trim()));
+    }""")
+    if len(rows)>1000:raise PilotError('ORDER_LIST_TOO_LARGE')
+    ids,verified,rejected=parse_order_table(rows,day,cfg['baemin']['store_name'])
+    summary=re.findall(r'주문\s*수\s*([0-9,]+)\s*건',body)
+    info={'visible_rows':len(rows),'parsed_orders':len(ids),'store_verified_orders':len(verified),'unverified_rows':rejected,'screen_total':int(summary[0].replace(',','')) if len(summary)==1 else None,'coverage_verified':False,'db_write':False}
+    if not ids:raise PilotError('ORDER_TABLE_LAYOUT_UNVERIFIED',info)
+    if not verified or ids!=verified:
+        return {'state':'ORDER_LIST_READ_STORE_UNVERIFIED',**info}
+    # Reuse the established journal only for explicitly identified store rows.
+    canonical=[cfg['baemin']['store_name']+'\n주문번호 '+i+'\n주문일시 '+day for i in sorted(verified)]
+    return {**observe_order_list(canonical,day,cfg['baemin']['store_name'],cfg['baemin']['shop_id']),**info}
