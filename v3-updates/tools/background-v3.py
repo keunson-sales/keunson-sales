@@ -62,7 +62,7 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
     name="KeunsonV3Test_"+str(os.getpid())
     desk=U.CreateDesktopW(name,None,None,0,0x01ff,None)
