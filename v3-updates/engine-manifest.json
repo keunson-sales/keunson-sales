@@ -1,11 +1,11 @@
 {
   "schema": 2,
-  "generation": 24,
+  "generation": 26,
   "base_generation": 2,
   "module": "v3.application",
   "files": {
-    "core.py": "4610f92eb84fc7c8e4479b06dbcd67731fdf654b553162d3b42dd6616bc869ff",
-    "pilot.py": "b541107efcf8fbe33baaa7e5c2eba7c5a877d5f45a8ede04c81912c122339359",
+    "core.py": "68385f221ff9e791b4221448d23cb57106d70dc7d73ba37c41fe7ee72877de9b",
+    "pilot.py": "1fc4b1f9cad48ee8c4e3464a7cfdef1923595f057d43e05362eb7449551ca956",
     "release_selftest.py": "516194e34e150000cf967c2eeb90e9d111f6550b1d5a2788f91cafc8823c5954"
   }
 }
