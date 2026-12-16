@@ -72,47 +72,11 @@ async function sync(db,p,notify){const u=await ctx(db);if(p==='baemin'){const h=
 }
 async function last(db,p){const u=await ctx(db);const r=await read(db.from(p==='baemin'?v3jobs:jobs).select('state,result,created_at,expires_at,finished_at').eq('user_id',u).eq('platform',p).order('created_at',{ascending:false}).limit(1));if(p==='baemin'){const h=await read(db.from('ks_v3_collection_status_v1').select('state,code,checked_at,checked_count,changed_count').eq('owner_id',u).eq('task','baemin.review_sync').maybeSingle());return (r?.length?'V3 '+reviewMessage(r[0]):'V3 등록 요청 없음')+(h?' / 3일 동기화 '+time(h.checked_at)+' · '+h.state+' · '+(h.checked_count??0)+'건':'');}const s=await read(db.from(pcs).select('state,result,expires_at,finished_at').eq('owner_id',u).eq('command',cmd[p]).order('heartbeat_at',{ascending:false}).limit(1));return (r?.length?reviewMessage(r[0]):'등록 요청 없음')+(s?.length?' / '+syncMessage(s[0]):'');}
 
-/* Single approved Baemin card registration. Do not repurpose the approval checkbox. */
-let singleBusy=false;
-function addSingleButtons(){
- const list=document.getElementById('rvList');if(!list)return;
- for(const card of list.querySelectorAll(':scope > .rv-card')){
-  const meta=card.querySelector(':scope > .rv-meta'),body=card.querySelector(':scope > .rv-body');
-  if(!meta||!body||body.querySelector('[data-v3-single-reply]'))continue;
-  const date=meta.querySelector('p.muted')?.textContent||'';
-  const m=date.match(/·\s*(\d{10,30})\s*$/);if(!m)continue;
-  const area=body.querySelector('textarea');
-  const bar=Array.from(body.querySelectorAll('.flex')).find(e=>Array.from(e.querySelectorAll('button')).some(b=>b.textContent.trim()==='승인 답글 복사'));
-  if(!area||!bar)continue;
-  const key=m[1],button=document.createElement('button'),out=document.createElement('span');
-  button.type='button';button.textContent='이 리뷰만 등록';button.dataset.v3SingleReply=key;
-  button.title='이 리뷰번호에 저장된 승인 답글만 V3로 전송합니다.';
-  out.dataset.v3RegisterResult='true';out.style.cssText='font-size:12px;color:var(--ks-text);align-self:center;white-space:normal';
-  button.onclick=async()=>{
-   if(singleBusy||selectedBusy)return;
-   singleBusy=true;button.disabled=true;
-   const notify=s=>{out.textContent=s;const h=document.getElementById('rvAiStatus');if(h)h.textContent=s;};
-   try{
-    const db=window.__ksRealtimeClient;if(!db)throw Error('경영관리 로그인 확인 필요');
-    const u=await ctx(db);
-    const row=await read(db.from('store_baemin_reviews').select('review_id,nickname,answered,reply_approved,reply_draft,created_at_text').eq('user_id',u).eq('review_id',key).maybeSingle());
-    if(!row||row.review_id!==key||row.answered)throw Error('이미 등록됐거나 리뷰 상태가 변경됐습니다. 저장 리뷰를 새로고침하세요.');
-    if(row.reply_approved!==true||!row.reply_draft||area.value!==row.reply_draft)throw Error('현재 초안을 저장하고 승인한 뒤 다시 등록하세요.');
-    const day=String(row.created_at_text||'').slice(0,10);
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const age=(Date.parse(today)-Date.parse(day))/86400000;
-    if(!Number.isFinite(age)||age<0||age>=30)throw Error('답글 등록 가능 기간을 확인하세요.');
-    const result=await queue(db,'baemin',[{id:key,text:row.reply_draft}],notify,'대상 '+String(row.nickname||'고객')+' / '+key);
-    notify(result);
-    if(result.includes('등록 확인 완료')){button.textContent='등록 완료';return;}
-   }catch(e){notify(explain(e));}
-   finally{singleBusy=false;button.disabled=button.textContent==='등록 완료';}
-  };
-  bar.append(button,out);
- }
-}
-/* Explicit selection: only visible, checked Baemin review cards are submitted. */
+/* One explicit registration path, including one-item selections. */
 let selectedBusy=false;
+const selections=new Map();
+const outcomes=new Map();
+const validDraft=t=>!!t.trim()&&t===t.trim()&&!t.includes('[사장님 확인 필요]')&&[...t].length<=5000;
 function selectionCards(){
  const list=document.getElementById('rvList');
  return list?[...list.querySelectorAll(':scope > .rv-card')].map(card=>{
@@ -120,68 +84,104 @@ function selectionCards(){
   return cb&&area?{cb,area,key:cb.dataset.v3RegisterSelect,card}:null;
  }).filter(Boolean):[];
 }
+function setText(el,t){if(el&&el.textContent!==t)el.textContent=t;}
 function updateSelection(){
- const count=selectionCards().filter(x=>x.cb.checked&&!x.cb.disabled).length;
- const b=document.getElementById('rvRegister');
- if(b){const label='선택 답글 등록 ('+count+'건)';if(b.textContent!==label)b.textContent=label;b.disabled=selectedBusy||singleBusy||!count;}
+ const cards=selectionCards(),eligible=cards.filter(x=>!x.cb.disabled),count=eligible.filter(x=>x.cb.checked).length;
+ const bar=document.getElementById('rvSelectedBar');
+ const b=document.getElementById('rvRegister'),all=document.getElementById('rvSelectAllV3');
+ if(bar)bar.hidden=!cards.length&&document.getElementById('rvAiTools')?.hidden!==false;
+ if(b&&b.parentElement===bar){setText(b,'선택 답글 일괄등록 ('+count+'건)');b.disabled=selectedBusy||!count;}
+ if(all){setText(all,eligible.length&&count===eligible.length?'선택 해제':'전체 선택');all.disabled=selectedBusy||!eligible.length;}
+}
+function dateAge(r){
+ const m=String(r.created_at_text||'').match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);if(!m)return NaN;
+ const y=+m[1],mo=+m[2],d=+m[3],start=Date.UTC(y,mo-1,d),v=new Date(start);
+ if(v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d)return NaN;
+ const k=new Date(Date.now()+9*3600000);
+ return (Date.UTC(k.getUTCFullYear(),k.getUTCMonth(),k.getUTCDate())-start)/86400000;
 }
 async function registerSelected(){
- if(selectedBusy||singleBusy)return;
- const picked=selectionCards().filter(x=>x.cb.checked&&!x.cb.disabled);
+ if(selectedBusy)return;
+ const picked=selectionCards().filter(x=>x.cb.checked&&!x.cb.disabled).map(x=>({...x,text:x.area.value}));
  if(!picked.length)return;
- const status=s=>{const h=document.getElementById('rvAiStatus');if(h)h.textContent=s;const n=document.getElementById('rvRegisterStatus81');if(n){n.hidden=false;n.textContent=s;}};
+ const status=s=>{setText(document.getElementById('rvAiStatus'),s);const n=document.getElementById('rvSelectedStatus');if(n){n.hidden=false;setText(n,s);}};
  selectedBusy=true;updateSelection();
+ let accepted=false;
  try{
-  const db=window.__ksRealtimeClient;if(!db)throw Error('경영관리 로그인 확인 필요');
+  const db=window.__ksRealtimeClient||window.__ksSharedDb;if(!db)throw Error('경영관리 로그인 확인 필요');
   const u=await ctx(db);
   const h=await read(db.from('ks_v3_collection_status_v1').select('app_version,state,checked_at').eq('owner_id',u).eq('task','baemin.reviews').maybeSingle());
-  if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<49||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('V3 Gen49 이상 실행 및 정상 수집 확인 후 등록하세요.');
-  const keys=picked.map(x=>x.key);
-  if(new Set(keys).size!==keys.length)throw Error('선택 리뷰번호 중복');
+  if(!h||Number(h.app_version?.split('.')[2]?.split('-')[0])<49||h.state!=='ok'||Date.now()-Date.parse(h.checked_at)>900000)throw Error('V3 정상 수집 상태 확인 후 등록하세요.');
+  const keys=picked.map(x=>x.key);if(new Set(keys).size!==keys.length)throw Error('선택 리뷰번호 중복');
   const rows=await readIds(db,'store_baemin_reviews','review_id,nickname,answered,reply_approved,reply_draft,created_at_text,rating,contents,review_checked_at',u,'review_id',keys);
-  const byId=new Map((rows||[]).map(r=>[String(r.review_id),r]));
-  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const pending=r=>{const age=(Date.parse(today)-Date.parse(String(r.created_at_text||'').slice(0,10)))/86400000;return !r.answered&&Number.isFinite(age)&&age>=0&&age<30;};
+  const byId=new Map(rows.map(r=>[String(r.review_id),r]));
   const chosen=picked.map(x=>{
-   const r=byId.get(x.key);
-   if(!r||!pending(r)||!r.reply_draft||x.area.value!==r.reply_draft||r.reply_draft.trim()!==r.reply_draft)throw Error('저장된 미답변 초안을 확인하세요: '+x.key);
-   const q=plan('baemin',[r],{pending,checked:x=>!!x.review_checked_at?false:x.rating<5});
-   if(q.items.length!==1)throw Error('답글 내용 확인 및 승인 필요: '+(r.nickname||x.key));
-   return {row:r,id:x.key,text:r.reply_draft};
+   const r=byId.get(x.key),age=r?dateAge(r):NaN;
+   if(!r||r.answered||!Number.isFinite(age)||age<0||age>=30)throw Error('이미 등록됐거나 등록 기간이 지났습니다: '+(r?.nickname||x.key));
+   if(!validDraft(x.text)||x.text!==r.reply_draft||x.area.value!==x.text)throw Error('현재 답글을 저장한 후 다시 선택하세요: '+(r.nickname||x.key));
+   return {row:r,id:x.key,text:x.text};
   });
-  // Require explicit approval of exactly these items, not a broad pending list.
-  if(!confirm('선택한 '+chosen.length+'건만 배민에 실제 등록할까요?\n\n'+chosen.map(x=>(x.row.nickname||'고객')+' ('+x.id+')\n'+x.text).join('\n\n')))return status('등록 취소 · 초안 유지');
-  await submitBaeminBatch(db,u,chosen,status,()=>{for(const x of picked)x.cb.checked=false;},(k,s)=>{const out=picked[k].card.querySelector('[data-v3-register-result]');if(out&&s)out.textContent=reviewMessage(s);});
- }catch(e){status(explain(e));}finally{selectedBusy=false;updateSelection();}
+  // Every selected draft, including a low rating, is explicitly shown for owner approval.
+  if(!confirm('선택한 '+chosen.length+'건의 답글을 모두 검토하셨나요? 확인하면 선택한 리뷰만 실제 배민에 등록됩니다.\n\n'+chosen.map(x=>(x.row.nickname||'고객')+' ('+x.id+')\n'+x.text).join('\n\n')))return status('등록 취소 · 선택 유지');
+  if(picked.some(x=>!x.card.isConnected||!x.cb.checked||x.area.value!==x.text))throw Error('선택 또는 초안이 변경되었습니다. 다시 확인하세요.');
+  const result=await submitBaeminBatch(db,u,chosen,status,()=>{
+   accepted=true;for(const x of picked){selections.delete(x.key);outcomes.set(x.key,'서버 접수 · 매장 PC 대기');x.cb.checked=false;}prepareSelection();
+  },(k,state)=>{
+   if(state){outcomes.set(picked[k].key,reviewMessage(state));prepareSelection();}
+  });
+  status(result);
+  window.ksReviewPage57?.expire();
+  if(!document.hidden)document.getElementById('rvBridge')?.click();
+ }catch(e){status(explain(e)+(accepted?' · 이미 접수된 요청은 다시 등록하지 마세요.':''));}
+ finally{selectedBusy=false;prepareSelection();}
 }
 function prepareSelection(){
  const list=document.getElementById('rvList'),b=document.getElementById('rvRegister');if(!list||!b)return;
- if(!b.dataset.v3SelectedOnly){b.dataset.v3SelectedOnly='true';b.onclick=registerSelected;}
+ let bar=document.getElementById('rvSelectedBar');
+ if(!bar){
+  bar=document.createElement('div');bar.id='rvSelectedBar';bar.className='actions';
+  bar.style.cssText='display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0';
+  const all=document.createElement('button');all.id='rvSelectAllV3';all.type='button';all.className='secondary';
+  all.onclick=()=>{const cards=selectionCards().filter(x=>!x.cb.disabled),on=cards.some(x=>!x.cb.checked);for(const x of cards){x.cb.checked=on;if(on)selections.set(x.key,x.area.value);else selections.delete(x.key);}updateSelection();};
+  const notice=document.createElement('p');notice.id='rvSelectedStatus';notice.setAttribute('role','status');notice.style.cssText='flex-basis:100%;margin:0;font-size:12px;overflow-wrap:anywhere';notice.hidden=true;
+  bar.append(all,b,notice);list.before(bar);
+ }
+ b.hidden=false;b.style.display='';b.onclick=registerSelected;
+ const visible=new Set();
  for(const card of list.querySelectorAll(':scope > .rv-card')){
   const meta=card.querySelector(':scope > .rv-meta'),body=card.querySelector(':scope > .rv-body');if(!meta||!body)continue;
   const area=body.querySelector('textarea'),old=meta.querySelector('input[type=checkbox]');
   const key=meta.querySelector('p.muted')?.textContent.match(/·\s*(\d{10,30})\s*$/)?.[1];
   if(!area||!old||!key)continue;
+  visible.add(key);
   let cb=old;
   if(!old.dataset.v3RegisterSelect){
-   cb=old.cloneNode(false);cb.checked=false;cb.dataset.v3RegisterSelect=key;cb.setAttribute('aria-label','배민 답글 등록 대상 선택');old.replaceWith(cb);
-   cb.addEventListener('change',updateSelection);
-   const refresh=()=>{const value=area.value;const disabled=!value.trim()||value.includes('[사장님 확인 필요]')||value.length>5000;if(cb.disabled!==disabled)cb.disabled=disabled;if(disabled)cb.checked=false;updateSelection();};
-   area.addEventListener('input',refresh);
+   cb=old.cloneNode(false);cb.dataset.v3RegisterSelect=key;cb.setAttribute('aria-label','배민 답글 등록 대상 선택');old.replaceWith(cb);
+   cb.addEventListener('change',()=>{if(cb.checked)selections.set(key,area.value);else selections.delete(key);updateSelection();});
+   area.addEventListener('input',()=>{selections.delete(key);cb.checked=false;prepareSelection();});
   }
-  const value=area.value,disabled=!value.trim()||value.includes('[사장님 확인 필요]')||value.length>5000;
-  if(cb.disabled!==disabled)cb.disabled=disabled;if(disabled)cb.checked=false;
+  const outcome=outcomes.get(key)||'';
+  const inFlight=/서버 접수|매장 PC 실행 중|등록 확인 완료|결과 확인 필요/.test(outcome);
+  const disabled=selectedBusy||!validDraft(area.value)||inFlight;
+  cb.disabled=disabled;
+  cb.checked=!inFlight&&validDraft(area.value)&&selections.get(key)===area.value;
+  cb.title=inFlight?'이전 등록 결과 확인 중':!validDraft(area.value)?'저장된 유효한 답글 초안 필요':'등록 대상 선택';
+  let out=body.querySelector('[data-v3-register-result]');
+  if(outcome&&!out){out=document.createElement('p');out.dataset.v3RegisterResult='true';out.className='muted';body.append(out);}
+  if(out)setText(out,outcome);
  }
+ for(const key of selections.keys())if(!visible.has(key))selections.delete(key);
  updateSelection();
 }
-function initSingleButtons(){
+function initSelection(){
  const list=document.getElementById('rvList');if(!list)return;
  let scheduled=false;
- const observer=new MutationObserver(()=>{if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;addSingleButtons();prepareSelection();});});
- observer.observe(list,{childList:true,subtree:true});
- addSingleButtons();prepareSelection();
+ const observer=new MutationObserver(()=>{if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;prepareSelection();});});
+ observer.observe(list.parentElement,{childList:true,subtree:true});
+ prepareSelection();
+ document.getElementById('logout')?.addEventListener('click',()=>{selections.clear();outcomes.clear();});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initSingleButtons,{once:true});else initSingleButtons();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initSelection,{once:true});else initSelection();
 
 window.ksRemoteReview211={queue,sync,last,explain,plan,planNote};
 })();
