@@ -43,5 +43,54 @@ async function sync(db,p,notify){const u=await ctx(db);if(p==='baemin'){const h=
  for(let i=0;i<12&&!document.hidden;i++){await wait(10000);const r=await read(db.from(pcs).select('command_id,state,result,expires_at,finished_at').eq('device_id',x.device_id).eq('owner_id',u).single());if(r.command_id!==id)return '동기화 작업이 변경됨 · 저장 리뷰 새로고침';if(!['pending','running'].includes(r.state))return syncMessage(r);notify(syncMessage(r));}return '동기화 요청 접수됨 · 결과는 저장 리뷰 새로고침에서 확인하세요';
 }
 async function last(db,p){const u=await ctx(db);const r=await read(db.from(p==='baemin'?v3jobs:jobs).select('state,result,created_at,expires_at,finished_at').eq('user_id',u).eq('platform',p).order('created_at',{ascending:false}).limit(1));if(p==='baemin'){const h=await read(db.from('ks_v3_collection_status_v1').select('state,code,checked_at,checked_count,changed_count').eq('owner_id',u).eq('task','baemin.review_sync').maybeSingle());return (r?.length?'V3 '+reviewMessage(r[0]):'V3 등록 요청 없음')+(h?' / 3일 동기화 '+time(h.checked_at)+' · '+h.state+' · '+(h.checked_count??0)+'건':'');}const s=await read(db.from(pcs).select('state,result,expires_at,finished_at').eq('owner_id',u).eq('command',cmd[p]).order('heartbeat_at',{ascending:false}).limit(1));return (r?.length?reviewMessage(r[0]):'등록 요청 없음')+(s?.length?' / '+syncMessage(s[0]):'');}
+
+/* Single approved Baemin card registration. Do not repurpose the approval checkbox. */
+let singleBusy=false;
+function addSingleButtons(){
+ const list=document.getElementById('rvList');if(!list)return;
+ for(const card of list.querySelectorAll(':scope > .rv-card')){
+  const meta=card.querySelector(':scope > .rv-meta'),body=card.querySelector(':scope > .rv-body');
+  if(!meta||!body||body.querySelector('[data-v3-single-reply]'))continue;
+  const date=meta.querySelector('p.muted')?.textContent||'';
+  const m=date.match(/·\s*(\d{10,30})\s*$/);if(!m)continue;
+  const area=body.querySelector('textarea');
+  const bar=Array.from(body.querySelectorAll('.flex')).find(e=>Array.from(e.querySelectorAll('button')).some(b=>b.textContent.trim()==='승인 답글 복사'));
+  if(!area||!bar)continue;
+  const key=m[1],button=document.createElement('button'),out=document.createElement('span');
+  button.type='button';button.textContent='이 리뷰만 등록';button.dataset.v3SingleReply=key;
+  button.title='이 리뷰번호에 저장된 승인 답글만 V3로 전송합니다.';
+  out.style.cssText='font-size:12px;color:var(--ks-text);align-self:center;white-space:normal';
+  button.onclick=async()=>{
+   if(singleBusy)return;
+   singleBusy=true;button.disabled=true;
+   const notify=s=>{out.textContent=s;const h=document.getElementById('rvAiStatus');if(h)h.textContent=s;};
+   try{
+    const db=window.__ksRealtimeClient;if(!db)throw Error('경영관리 로그인 확인 필요');
+    const u=await ctx(db);
+    const row=await read(db.from('store_baemin_reviews').select('review_id,nickname,answered,reply_approved,reply_draft,created_at_text').eq('user_id',u).eq('review_id',key).maybeSingle());
+    if(!row||row.review_id!==key||row.answered)throw Error('이미 등록됐거나 리뷰 상태가 변경됐습니다. 저장 리뷰를 새로고침하세요.');
+    if(row.reply_approved!==true||!row.reply_draft||area.value!==row.reply_draft)throw Error('현재 초안을 저장하고 승인한 뒤 다시 등록하세요.');
+    const day=String(row.created_at_text||'').slice(0,10);
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const age=(Date.parse(today)-Date.parse(day))/86400000;
+    if(!Number.isFinite(age)||age<0||age>=30)throw Error('답글 등록 가능 기간을 확인하세요.');
+    const result=await queue(db,'baemin',[{id:key,text:row.reply_draft}],notify,'대상 '+String(row.nickname||'고객')+' / '+key);
+    notify(result);
+    if(result.includes('등록 확인 완료')){button.textContent='등록 완료';return;}
+   }catch(e){notify(explain(e));}
+   finally{singleBusy=false;button.disabled=button.textContent==='등록 완료';}
+  };
+  bar.append(button,out);
+ }
+}
+function initSingleButtons(){
+ const list=document.getElementById('rvList');if(!list)return;
+ let scheduled=false;
+ const observer=new MutationObserver(()=>{if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;addSingleButtons();});});
+ observer.observe(list,{childList:true,subtree:true});
+ addSingleButtons();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initSingleButtons,{once:true});else initSingleButtons();
+
 window.ksRemoteReview211={queue,sync,last,explain,plan,planNote};
 })();
