@@ -53,18 +53,23 @@ def browser_windows(desktop):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--date")
+    p.add_argument("--watch",action="store_true",help="Keep the review tab and DB tab alive; refresh every ten minutes")
     p.add_argument("--target",choices=("baemin.scan","baemin.watch","baemin.ads","baemin.reviews","baemin.settlement"),default="baemin.scan")
     args=p.parse_args()
     from datetime import date
     day=date.fromisoformat(args.date).isoformat() if args.date else None
+    if args.watch and args.target!="baemin.reviews":p.error("--watch requires baemin.reviews")
     if args.date and args.target!='baemin.settlement':p.error('--date is only for settlement')
     root=Path(__file__).resolve().parent
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
+    if args.watch and active.get("generation")!=34:raise SystemExit("Install Gen34 first.")
     name="KeunsonV3Test_"+str(os.getpid())
+    stop_file=root/("v3-review-stop-"+str(os.getpid())+".flag")
+    stop_file.unlink(missing_ok=True)
     desk=U.CreateDesktopW(name,None,None,0,0x01ff,None)
     if not desk:raise C.WinError(C.get_last_error())
     pi=Proc()
@@ -88,6 +93,9 @@ def main():
             cmd=[sys.executable,"-u",str(root/"supervisor.py"),"run","auto",args.target,"--single-store-confirmed"]
             if day:cmd.extend(["--date",day])
             os.environ["PYTHONUTF8"]="1"
+            if args.watch:
+                os.environ["KEUNSON_V3_REVIEW_WATCH"]="1"
+                os.environ["KEUNSON_V3_STOP_FILE"]=str(stop_file)
             command=C.create_unicode_buffer(subprocess.list2cmdline(cmd))
             try:
                 ok=K.CreateProcessW(sys.executable,command,None,None,True,0x08000000,None,str(root),C.byref(si),C.byref(pi))
@@ -100,17 +108,23 @@ def main():
             observed=0
             offset=0
             while True:
-                observed=max(observed,browser_windows(desk))
-                result=K.WaitForSingleObject(pi.hProcess,250)
-                with log.open('rb') as reader:
-                    reader.seek(offset)
-                    chunk=reader.read()
-                    end=chunk.rfind(b'\n')
-                    if end>=0:
-                        print(chunk[:end+1].decode('utf-8',errors='replace'),end='',flush=True)
-                        offset+=end+1
-                if result==0:break
-                if result!=258:raise C.WinError(C.get_last_error())
+                try:
+                    observed=max(observed,browser_windows(desk))
+                    result=K.WaitForSingleObject(pi.hProcess,250)
+                    with log.open('rb') as reader:
+                        reader.seek(offset)
+                        chunk=reader.read()
+                        end=chunk.rfind(b'\n')
+                        if end>=0:
+                            print(chunk[:end+1].decode('utf-8',errors='replace'),end='',flush=True)
+                            offset+=end+1
+                    if result==0:break
+                    if result!=258:raise C.WinError(C.get_last_error())
+                except KeyboardInterrupt:
+                    if args.watch:
+                        stop_file.touch()
+                        print('REVIEW_WATCH_STOP_REQUESTED',flush=True)
+                    else:raise
             code=W.DWORD()
             if not K.GetExitCodeProcess(pi.hProcess,C.byref(code)):
                 raise C.WinError(C.get_last_error())
@@ -123,6 +137,7 @@ def main():
         if pi.hThread:K.CloseHandle(pi.hThread)
         if pi.hProcess:K.CloseHandle(pi.hProcess)
         U.CloseDesktop(desk)
+        if args.watch:stop_file.unlink(missing_ok=True)
 
 if __name__=="__main__":
     sys.exit(main())
