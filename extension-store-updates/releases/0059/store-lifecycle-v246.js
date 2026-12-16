@@ -32,12 +32,11 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
 });
 
 
-importScripts('window-ready.js','review/connection.js','review/coupang-background.js','store/status-ko-v231.js');
+importScripts('window-ready.js');
 
 const PC_CONFIG='ks_pc_pilot_config',PC_STATUS='ks_pc_pilot_status',PC_ALARM='ks_pc_transfer_pilot';
 const KS_MOBILE_ENABLE='ks_store_mobile_enabled_v205',KS_MOBILE_STATUS='ks_store_mobile_status_v205';
 const KS_REPORT59='ks_pc_report_v232',KS_MIG59='ks_coupang_only_migration_v259';
-const dash=APP;
 let pcBusy=false,pcOwnedOrder=null;
 const pcValidId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const pcStatus=async text=>chrome.storage.local.set({[PC_STATUS]:{text,at:new Date().toISOString()}});
@@ -412,8 +411,12 @@ async function ksLifePoll(){
  try{return await ksLifeCheck;}finally{ksLifeCheck=null;}
 }
 
+importScripts('review/connection.js','review/coupang-background.js','store/status-ko-v231.js');
+(()=>{const dash=APP;
 chrome.runtime.onMessage.addListener((m,s,reply)=>{if(!s.url?.startsWith(dash)||!['cpQueue','cpRead','cpOpen','cpLatest','cpPending','cpAck'].includes(m.type))return; (async()=>{const url='https://store.coupangeats.com/merchant/management/reviews';if(m.type==='cpPending')return {pending:(await chrome.storage.local.get('cpPending')).cpPending||null};if(m.type==='cpAck'){const x=(await chrome.storage.local.get('cpPending')).cpPending;if(x?.id===m.list)await chrome.storage.local.remove('cpPending');return {};}if(m.type==='cpRead'){const x=await chrome.storage.local.get('cpObserved');return {reviews:Object.values(x.cpObserved||{})}}if(m.type==='cpQueue'){if(!Array.isArray(m.list)||!m.list.length||m.list.length>300||m.list.some(x=>!/^1008661:\d{4}-\d{2}-\d{2}:[A-Z0-9]+:\d{4}-\d{2}-\d{2}$/.test(x.id)||typeof x.text!=='string'||!x.text.trim()||x.text.length>300||x.text.includes('[사장님 확인 필요]')))throw Error('승인 목록 확인 필요');await chrome.storage.local.set({cpQueue:m.list});}if(m.type==='cpLatest')return ksCpBackgroundStart();const tabs=await chrome.tabs.query({url:url+'*'});if(tabs.length)await chrome.tabs.update(tabs[0].id,{active:true});else await chrome.tabs.create({url});return {count:m.list?.length||0};})().then(reply).catch(e=>reply({error:e.message}));return true});
 chrome.runtime.onMessage.addListener((m,s)=>{if(!s.url?.startsWith('https://store.coupangeats.com/merchant/management/reviews')||!['cpReady','cpFailed'].includes(m.type))return;chrome.tabs.query({url:dash+'*'}).then(ts=>Promise.all(ts.map(t=>chrome.tabs.sendMessage(t.id,{type:m.type,error:m.error}).catch(()=>{}))));});
+
+})();
 
 function ksValidateJob(j){if(j?.platform!=='coupang'||!pcValidId(j.request_id)||j.action!=='register'||j.approved!==true||!Array.isArray(j.items)||!j.items.length||j.items.length>20||new Set(j.items.map(x=>x.id)).size!==j.items.length||j.items.some(x=>!/^1008661:\d{4}-\d{2}-\d{2}:[A-Z0-9]+:\d{4}-\d{2}-\d{2}$/.test(x.id)||typeof x.text!=='string'||!x.text.trim()||x.text.length>300||x.text.includes('[사장님 확인 필요]')))throw Error('APPROVAL_UNVERIFIED');}
 async function ksMobileRun(dash,cfg,job){
