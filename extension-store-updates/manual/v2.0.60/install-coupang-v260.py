@@ -84,6 +84,9 @@ def main():
         u.verify_files(ROOT, state['files'])
         if not v2_closed():
             raise RuntimeError('V2_OR_UNKNOWN_CHROME_RUNNING: close ordinary Chrome only; do not close V3')
+        # The shared local updater defaults to the office channel; select the
+        # store channel in this one manual process only, without editing updater.py.
+        u.CHANNEL = 'extension-store-updates/'
         raw = u.fetch(u.REPO + PIN + '/extension-store-updates/manual/v2.0.60/manifest.json', 128000)
         info = json.loads(raw)
         for f in info.get('files', []):
