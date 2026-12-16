@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "큰손닭강정 쿠팡 수집기",
+  "name": "큰손닭강정 통합 수집기",
   "version": "2.0.59",
   "description": "쿠팡 광고·리뷰·승인 답글 및 수동 정산 전송 전용",
   "permissions": [
