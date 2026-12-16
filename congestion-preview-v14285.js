@@ -17,7 +17,7 @@
  * implemented in this module.
  */
 function createCongestionEngine(){
-  const defaults=Object.freeze({orders:30,main:30,side:15,paid:25});
+  const defaults=Object.freeze({orders:25,main:30,side:20,paid:25});
   const windows=[5,10,15], keys=Object.keys(defaults), MIN=60000;
   function normalizeWeights(input=defaults){
     const raw=Object.fromEntries(keys.map(k=>[k,Number(input[k]??defaults[k])]));
@@ -76,28 +76,43 @@ if(typeof module!=='undefined'&&module.exports)module.exports=ksCongestionEngine
 if(typeof window!=='undefined')window.ksCongestionEngine=ksCongestionEngine;
 
 function createPreviewAdapter(){
- const rules=[[/버팔로|윙봉|윙&스틱|윙스틱|윙콤보/,5], [/새우강정|새우튀김/,4], [/감자튀김|웨지감자|18cm감자|감자스틱|감자/,3.5], [/고구마치즈스틱|칠리스치즈스틱|칠리치즈스틱|치즈스틱|치즈볼|치즈츄러스|치즈추로스|치즈치로스|츄러스/,3], [/김말이|잡채만두|만두튀김|소떡소떡/,3.5]];
+ // Seconds before final 30-second per-portion allowance.
+ // Same-family batches of up to three portions are a provisional model.
+ const rules=[
+ [/버팔로|윙봉|윙&스틱|윙스틱|윙콤보/,280],
+ [/새우강정|새우튀김/,480],
+ [/감자튀김|웨지감자|18cm감자|감자스틱|감자/,270],
+ [/고구마치즈스틱|칠리스치즈스틱|칠리치즈스틱|치즈스틱/,150],
+ [/치즈츄로스|치즈츄러스|치즈추로스|치즈치로스|츄로스|츄러스/,150],
+ [/치즈볼/,390], [/만두/,150], [/김말이/,210], [/소떡소떡/,210]
+ ];
  const clean=s=>String(s||'').replace(/\s+/g,'').toLowerCase();
- const side=s=>rules.find(([re])=>re.test(clean(s)))?.[1]??null;
+ const family=s=>rules.findIndex(([re])=>re.test(clean(s)));
+ const side=s=>{const i=family(s);return i<0?null:(rules[i][1]+30)/60};
  function classify(items){
    if(!Array.isArray(items)||!items.length)return {mainQuantity:0,sideWorkMinutes:0,unknown:1};
    let mainQuantity=0,sideWorkMinutes=0,unknown=0;
    const batches=new Map();
-   const add=(s,q)=>{const time=side(s);if(time===null)return false;const family=rules.findIndex(([re])=>re.test(clean(s)));const a=batches.get(family)||{count:0,time};a.count+=q;a.time=Math.max(a.time,time);batches.set(family,a);return true};
+   const add=(s,q)=>{const i=family(s);if(i<0)return false;const a=batches.get(i)||{count:0,seconds:rules[i][1]};a.count+=q;batches.set(i,a);return true};
    for(const item of items){
      const name=clean(item?.name),qty=Number(item?.quantity);
      if(!name||!Number.isInteger(qty)||qty<1||qty>100){unknown++;continue}
-     if(/닭강정|빅손순살|순살치킨/.test(name)){mainQuantity+=qty*(/두마리|2마리/.test(name)?2:1);if(/새우강정/.test(name))add('새우강정',qty)}
-     else if(!add(name,qty)&&!/펩시|사이다|콜라|음료|맥주|소주|랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥/.test(name))unknown++;
+     const kim=/김규원/.test(name)&&/닭강정/.test(name)&&/새우강정/.test(name);
+     const main=/닭강정|빅손순살|순살치킨/.test(name)&&!/비조리/.test(name);
+     if(kim){mainQuantity+=qty;sideWorkMinutes+=2.5*qty}
+     else if(main){mainQuantity+=qty*(/두마리|2마리/.test(name)?2:1);if(/새우강정/.test(name))add('새우강정',qty)}
+     else if(!add(name,qty)&&!/펩시|사이다|콜라|음료|맥주|소주|랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥|비조리/.test(name))unknown++;
      for(const opt of Array.isArray(item.options)?item.options:[]){
-       const s=clean(opt?.name);if(!s||/시즈닝|뿌리기|맛선택|소스추가|치즈마요|소스선택/.test(s))continue;
+       const s=clean(opt?.name);if(!s)continue;
        const q=Number(opt?.quantity??1);if(!Number.isInteger(q)||q<1||q>100){unknown++;continue}
-       if(side(s)!==null&&!(/새우강정/.test(name)&&/새우강정/.test(s)))add(s,q*qty);
+       if(/뿌리기|소스추가|치즈마요|소스선택/.test(s))continue;
+       const i=family(s);if(i<0)continue;
+       if(/새우강정/.test(name)&&/새우강정|새우튀김/.test(s))continue;
+       if(!main&&family(name)===i&&!/추가|리뷰|약속|증정|쿠폰/.test(s))continue;
+       add(s,q*qty);
      }
    }
-   // Provisional batch model, max three portions per same-family batch.
-   // Frying estimates are NOT owner verified; add owner-approved 30 seconds per portion.
-   for(const b of batches.values())sideWorkMinutes+=Math.ceil(b.count/3)*b.time+b.count*.5;
+   for(const b of batches.values())sideWorkMinutes+=(Math.ceil(b.count/3)*b.seconds+b.count*30)/60;
    return {mainQuantity,sideWorkMinutes,unknown};
  }
  return {classify,side};
@@ -119,7 +134,7 @@ const msg=el('p'),details=el('div'),grid=el('div'),settings=el('section'),note=e
 const inputs={},vals={};
 for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();saveState.textContent='변경됨 · 가중치 저장을 누르면 모든 기기에 적용';render()};}
 const saveState=el('p','서버 설정 확인 중');saveState.className='ksCgNote';const saveBtn=button('가중치 저장',()=>void saveServer());settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render();void saveServer()}),saveBtn,saveState);
-note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 사이드 튀김시간 3~5분은 임시 추정, 포장 30초 추가 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 포스·전화 주문 등 미수집 주문 제외 가능 · 자동 푸시 미연결 · 가중치 저장 후 다른 기기 새로고침';
+note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 치즈스틱·츄로스·만두 3분, 감자 5분, 버팔로 5분10초, 치즈볼 7분, 새우·김규원 세트 8분30초 (준비·계량·포장 여유 포함) · 김말이·소떡 및 동시 조리 용량은 임시 추정 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 포스·전화 주문 등 미수집 주문 제외 가능 · 자동 푸시 미연결 · 가중치 저장 후 다른 기기 새로고침';
 let owner='',epoch=0,busy=false,last=0,weights={...E.defaults},data=null,err='조회 대기',bound=false,prefsBusy=false,prefsReady=false;
 const key=r=>JSON.stringify([r.channel,r.order_id,Date.parse(r.ordered_at)]);
 const storeKey=()=> 'ks-congestion-preview-v1:'+owner;
