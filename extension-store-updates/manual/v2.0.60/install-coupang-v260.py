@@ -11,8 +11,8 @@ import updater as u
 HOME = Path(__file__).resolve().parent
 ROOT = Path(r'C:\KeunsonExtension')
 V3_PROFILE = Path(os.environ['LOCALAPPDATA']) / 'KeunsonUnifiedV3' / 'profiles' / 'chromium'
-PIN = 'd7633cf877fc4cc80330a1988d64db3080faea87'
-SOURCE = '5ba319bb43dff573c6450081dd1c910f0399e0c8'
+PIN = '4d57117aac7677153903417fdeb9bed149df627d'
+SOURCE = '0d08008bb9369903203383dfdb63be824b6234f8'
 MANIFEST_SHA = '9911caceebf08748925e95167df9c706185ba999ca000ddd262fce9aac06b355'
 OLD_HOSTS = {'https://keunson-sales.github.io/*', 'https://self.baemin.com/*', 'https://store.coupangeats.com/*', 'https://ceo.yogiyo.co.kr/*', 'http://127.0.0.1/*'}
 V59_HOSTS = OLD_HOSTS - {'https://self.baemin.com/*', 'https://ceo.yogiyo.co.kr/*'}
@@ -85,6 +85,10 @@ def main():
         if not v2_closed():
             raise RuntimeError('V2_OR_UNKNOWN_CHROME_RUNNING: close ordinary Chrome only; do not close V3')
         raw = u.fetch(u.REPO + PIN + '/extension-store-updates/manual/v2.0.60/manifest.json', 128000)
+        info = json.loads(raw)
+        for f in info.get('files', []):
+            if not 0 < f['size'] <= u.MAX_FILE:
+                raise RuntimeError(f"File size limit: {f['name']} ({f['size']} > {u.MAX_FILE})")
         m = u.parse_release(raw, state)
         if not m or m['generation'] != 60 or m['version'] != '2.0.60' or m['source_commit'] != SOURCE:
             raise RuntimeError('Unexpected candidate manifest')
