@@ -108,7 +108,7 @@ const E=window.ksCongestionEngine,A=createPreviewAdapter(),$=id=>document.getEle
 const header=document.querySelector('body>header>.flex'),host=header?.firstElementChild;
 if(!host||!E||$('ksCongestionHeader285'))return;
 const labels={orders:'주문 집중도',main:'닭강정 조리 부담',side:'사이드 조리 부담',paid:'주문 금액'};
-const thresholds={5:{orders:3,main:12,side:8,paid:59290},10:{orders:5,main:18,side:12,paid:82300},15:{orders:6,main:24,side:16,paid:103500}};
+const thresholds={5:{orders:3,main:12,side:8,paid:59395},10:{orders:5,main:18,side:12,paid:82050},15:{orders:6,main:24,side:16,paid:103550}};
 const el=(t,s)=>{const n=document.createElement(t);if(s!=null)n.textContent=s;return n},button=(s,fn)=>{const b=el('button',s);b.type='button';b.onclick=fn;return b};
 const style=el('style');style.textContent='#ksCongestionHeader285{display:flex;align-items:center;gap:6px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;padding:3px 0!important;min-height:22px!important;font-size:11px!important;max-width:100%}#ksCongestionHeader285[hidden]{display:none!important}.ksCgTrack{width:76px;height:6px;border-radius:8px;background:#d1d5db;overflow:hidden;display:inline-block}.ksCgFill{height:100%;display:block;width:0;background:#16a34a;transition:width .2s,background .2s}#ksCongestionDialog285{width:min(92vw,430px);max-height:82dvh;overflow:auto;padding:16px;border:1px solid var(--ks-line,#ddd);border-radius:14px;background:var(--ks-surface,#fff);color:var(--ks-text,#17243b)}#ksCongestionDialog285::backdrop{background:#0006}.ksCgRow{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.ksCgRow button{min-height:32px!important;font-size:12px!important;padding:5px 8px!important}.ksCgSlider{width:100%;accent-color:#2563eb}.ksCgNote{font-size:11px;line-height:1.5;color:var(--ks-muted,#64748b)}.ksCgGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px}.ksCgGrid>div{border:1px solid var(--ks-line,#ddd);border-radius:7px;padding:7px 3px}#ksCongestionDialog285 [hidden]{display:none!important}';document.head.append(style);
 const b=button('',()=>{if(!owner)return;if(!d.open)d.showModal();render()});b.id='ksCongestionHeader285';b.hidden=true;b.setAttribute('aria-label','매장 혼잡도 상세 (시범)');
@@ -117,21 +117,23 @@ const d=el('dialog');d.id='ksCongestionDialog285';document.body.append(d);
 const head=el('div');head.className='ksCgRow';head.append(el('strong','매장 혼잡도 · 시범'),button('⚙ 설정',()=>{settings.hidden=!settings.hidden}),button('닫기',()=>d.close()));d.append(head);
 const msg=el('p'),details=el('div'),grid=el('div'),settings=el('section'),note=el('p');msg.className=note.className='ksCgNote';grid.className='ksCgGrid';settings.hidden=true;d.append(msg,details,grid,settings,note);
 const inputs={},vals={};
-for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();render()};}
-settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render()}));
-note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 사이드 튀김시간 3~5분은 임시 추정, 포장 30초 추가 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 포스·전화 주문 등 미수집 주문 제외 가능 · 자동 푸시 미연결';
-let owner='',epoch=0,busy=false,last=0,weights={...E.defaults},data=null,err='조회 대기',bound=false;
+for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();saveState.textContent='변경됨 · 가중치 저장을 누르면 모든 기기에 적용';render()};}
+const saveState=el('p','서버 설정 확인 중');saveState.className='ksCgNote';const saveBtn=button('가중치 저장',()=>void saveServer());settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render();void saveServer()}),saveBtn,saveState);
+note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 사이드 튀김시간 3~5분은 임시 추정, 포장 30초 추가 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 포스·전화 주문 등 미수집 주문 제외 가능 · 자동 푸시 미연결 · 가중치 저장 후 다른 기기 새로고침';
+let owner='',epoch=0,busy=false,last=0,weights={...E.defaults},data=null,err='조회 대기',bound=false,prefsBusy=false,prefsReady=false;
 const key=r=>JSON.stringify([r.channel,r.order_id,Date.parse(r.ordered_at)]);
 const storeKey=()=> 'ks-congestion-preview-v1:'+owner;
 function save(){if(!owner)return;try{localStorage.setItem(storeKey(),JSON.stringify(weights))}catch{}}
 function restore(){try{const w=JSON.parse(localStorage.getItem(storeKey())||'null');if(w){E.normalizeWeights(w);return Object.fromEntries(Object.keys(labels).map(k=>[k,Number(w[k]??E.defaults[k])]))}}catch{}return {...E.defaults}}
 const format=n=>Math.round(n).toLocaleString('ko-KR');
+async function loadServer(){const u=owner,n=epoch;prefsReady=false;saveBtn.disabled=true;Object.values(inputs).forEach(x=>x.disabled=true);try{const r=await db().from('ks_congestion_weights_v1').select('orders_weight,main_weight,side_weight,paid_weight').eq('owner_id',u).maybeSingle();if(n!==epoch||u!==owner)return;if(r.error)throw r.error;weights=r.data?Object.fromEntries(Object.keys(labels).map(k=>[k,Number(r.data[k+'_weight'])])):{...E.defaults};E.normalizeWeights(weights);save();prefsReady=true;saveState.textContent='서버 기준 가중치 · 모든 기기 공통';}catch{if(n===epoch)saveState.textContent='서버 설정 조회 실패 · 이 기기의 참고값만 표시';}finally{if(n===epoch){saveBtn.disabled=!prefsReady;Object.values(inputs).forEach(x=>x.disabled=!prefsReady);render()}}}
+async function saveServer(){if(!owner||!prefsReady||prefsBusy)return;const u=owner,n=epoch,w={...weights};prefsBusy=true;saveBtn.disabled=true;Object.values(inputs).forEach(x=>x.disabled=true);saveState.textContent='서버 저장 중';try{const payload={owner_id:u,updated_at:new Date().toISOString(),...Object.fromEntries(Object.entries(w).map(([k,v])=>[k+'_weight',v]))};const r=await db().from('ks_congestion_weights_v1').upsert(payload,{onConflict:'owner_id'}).select('orders_weight,main_weight,side_weight,paid_weight').single();if(n!==epoch||u!==owner)return;if(r.error||Object.keys(w).some(k=>r.data?.[k+'_weight']!==w[k]))throw Error('저장 확인 실패');saveState.textContent='서버 저장 확인 · 다른 기기는 새로고침 시 반영';}catch{if(n===epoch)saveState.textContent='서버 저장 실패 · 다시 저장해 주세요';}finally{prefsBusy=false;if(n===epoch){saveBtn.disabled=false;Object.values(inputs).forEach(x=>x.disabled=false)}}}
 function render(){
  const norm=E.normalizeWeights(weights);for(const k of Object.keys(labels)){inputs[k].value=String(weights[k]);vals[k].textContent=norm[k].toFixed(0)+'%'}
  let result=null;if(data){result=E.calculate({orders:data.rows,nowMs:Date.now(),weights,thresholds,sourceFresh:data.fresh&&Date.now()-data.at<180000,historyComplete:true})}
  const score=result?.score;const color=score==null?'#94a3b8':score>=100?'#dc2626':score>=75?'#f97316':score>=50?'#eab308':'#16a34a';
- fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'미확인':Math.round(score)+'%';scoreText.style.color=color;
- msg.textContent=err+(data?' · '+new Date(data.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' · '+(data.fresh?'PC 연결 확인':'PC 연결 미확인')+' · 미분류 메뉴 '+data.unknown+'건':'');
+ fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'미확인':Math.round(score)+'% 참고';scoreText.style.color=color;
+ msg.textContent=err+(data?' · '+new Date(data.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' · '+(data.fresh?'PC 연결 확인 · 주문 수집 지연 가능':'PC 연결 미확인')+' · 미분류 메뉴 '+data.unknown+'건':'');
  details.replaceChildren();grid.replaceChildren();
  if(result){for(const k of Object.keys(labels)){const r=el('div');r.className='ksCgRow';const n=el('span',labels[k]);const v=el('strong',result.components?Math.round(result.components[k])+'점':'—');r.append(n,v);details.append(r)}
  for(const m of [5,10,15]){const v=result.metrics[m],cell=el('div');cell.append(el('strong',m+'분'),el('p',v.orders+'건'),el('p',format(v.paid)+'원'),el('small','닭 '+v.mainQuantity+'개 · 사이드 '+v.side.toFixed(1)+'분'));grid.append(cell)}
@@ -139,7 +141,7 @@ function render(){
 }
 async function session(s){
  const uid=s?.user?.id||'',n=++epoch;owner='';b.hidden=true;data=null;if(d.open)d.close();if(!uid)return;
- try{const r=await db().rpc('store_owner_id');if(n!==epoch||r.error||r.data!==uid)return;owner=uid;weights=restore();b.hidden=false;last=0;err='조회 대기';render();void refresh()}catch{}
+ try{const r=await db().rpc('store_owner_id');if(n!==epoch||r.error||r.data!==uid)return;owner=uid;weights=restore();b.hidden=false;last=0;err='조회 대기';render();void loadServer();void refresh()}catch{}
 }
 async function refresh(){
  if(!owner||busy||document.hidden||$('app')?.classList.contains('hidden')||Date.now()-last<60000)return;
@@ -147,7 +149,7 @@ async function refresh(){
  try{
  const from=new Date(Date.now()-90*60000).toISOString();
  const [raw,edits,pc]=await Promise.all([
- db().from('printer_orders_v14').select('channel,order_id,ordered_at,kind,gross,paid,discount,items').eq('owner_id',u).gte('ordered_at',from).order('ordered_at').limit(500),
+ db().from('printer_orders_v14').select('channel,order_id,ordered_at,kind,gross,paid,discount,items,received_at').eq('owner_id',u).gte('ordered_at',from).order('ordered_at').limit(500),
  db().from('printer_adjustments_v16').select('channel,order_id,ordered_at,action,id,gross,discount').eq('owner_id',u).gte('ordered_at',from).order('id').limit(500),
  db().from('ks_pc_transfer_pilot_v1').select('heartbeat_at').eq('owner_id',u).eq('enabled',true).order('heartbeat_at',{ascending:false}).limit(1)
  ]);
