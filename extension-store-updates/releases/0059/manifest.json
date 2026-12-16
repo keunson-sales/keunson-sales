@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "큰손닭강정 쿠팡 수집기",
+  "version": "2.0.59",
+  "description": "쿠팡 광고·리뷰·승인 답글 및 수동 정산 전송 전용",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://keunson-sales.github.io/*",
+    "https://store.coupangeats.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_title": "쿠팡 주문·정산 전송"
+  },
+  "background": {
+    "service_worker": "store-lifecycle-v246.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://store.coupangeats.com/merchant/management/orders/*"
+      ],
+      "js": [
+        "coupang/parser.js",
+        "coupang/collector.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://keunson-sales.github.io/keunson-sales/*"
+      ],
+      "js": [
+        "coupang/bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://keunson-sales.github.io/keunson-sales/*"
+      ],
+      "js": [
+        "review/bridge.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://store.coupangeats.com/merchant/management/reviews*"
+      ],
+      "js": [
+        "review/coupang.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "pilot.html"
+}
