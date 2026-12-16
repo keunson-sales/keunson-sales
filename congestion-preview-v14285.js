@@ -1,0 +1,166 @@
+/* Draft pure congestion calculation. No UI/network side effects.
+ * Owner-confirmed main workload: one fryer, three baskets; parallel frying,
+ * sequential seasoning/weighing/packing. First main 6 min, each additional
+ * main +3 min (includes margin). Completion is an estimate, not POS status.
+ * Feed only normalized, deduplicated real orders; eligible:false excludes
+ * cancelled/non-work records. A separate verified adapter must map menu
+ * aliases, sets/options and side preparation minutes; 0 is allowed only
+ * when known to have no side work. Unknown inputs fail closed.
+ * sourceFresh and historyComplete must be verified by the caller, including
+ * carry-in orders. Thresholds for 5/10/15-minute metrics require calibration
+ * from actual orders; no threshold is asserted as calibrated here.
+ * Default weights are relative and normalize to 100. Max rolling-window
+ * ratio per metric prevents adding overlapping windows. Main metric uses
+ * estimated remaining workload, including carryover. Side metric uses recent
+ * preparation load, not confirmed outstanding work. Alert eligibility is
+ * only a gate; server-side deduplication, persistence and delivery are not
+ * implemented in this module.
+ */
+function createCongestionEngine(){
+  const defaults=Object.freeze({orders:30,main:30,side:15,paid:25});
+  const windows=[5,10,15], keys=Object.keys(defaults), MIN=60000;
+  function normalizeWeights(input=defaults){
+    const raw=Object.fromEntries(keys.map(k=>[k,Number(input[k]??defaults[k])]));
+    if(keys.some(k=>!Number.isFinite(raw[k])||raw[k]<0||raw[k]>100))throw new Error('Invalid congestion weight');
+    const total=keys.reduce((n,k)=>n+raw[k],0);
+    if(!total)throw new Error('At least one weight must be positive');
+    return Object.fromEntries(keys.map(k=>[k,raw[k]/total*100]));
+  }
+  function mainCompletion(count){
+    if(!Number.isInteger(count)||count<0)throw new Error('Invalid main quantity');
+    return count===0?0:6+(count-1)*3;
+  }
+  function calculate({orders=[],nowMs,weights=defaults,thresholds,sourceFresh=false,historyComplete=false}={}){
+    if(!Number.isFinite(nowMs))throw new Error('nowMs required');
+    const w=normalizeWeights(weights), invalid=[], seen=new Set(), rows=[];
+    for(const r of orders){
+      if(r?.eligible===false)continue;
+      if(!r||r.eligible!==true||typeof r.key!=='string'||!r.key||!Number.isFinite(r.atMs)||r.atMs>nowMs){invalid.push('invalid-order');continue}
+      if(seen.has(r.key)){invalid.push('duplicate-order');continue}
+      seen.add(r.key);
+      if(!Number.isInteger(r.mainQuantity)||r.mainQuantity<0||typeof r.sideWorkMinutes!=='number'||!Number.isFinite(r.sideWorkMinutes)||r.sideWorkMinutes<0||typeof r.paid!=='number'||!Number.isFinite(r.paid)||r.paid<0){invalid.push('incomplete-menu-or-payment');continue}
+      rows.push(r);
+    }
+    rows.sort((a,b)=>a.atMs-b.atMs||a.key.localeCompare(b.key));
+    function workload(list){
+      let end=-Infinity;
+      for(const r of list){
+        if(!r.mainQuantity)continue;
+        const first=Math.max(r.atMs+6*MIN,end+3*MIN);
+        end=first+(r.mainQuantity-1)*3*MIN;
+      }
+      return Math.max(0,(end-nowMs)/MIN);
+    }
+    const carryover=workload(rows);
+    const metrics=Object.fromEntries(windows.map(m=>{
+      const list=rows.filter(r=>r.atMs>nowMs-m*MIN);
+      return [m,{orders:list.length,main:workload(list),mainQuantity:list.reduce((a,r)=>a+r.mainQuantity,0),side:list.reduce((a,r)=>a+r.sideWorkMinutes,0),paid:list.reduce((a,r)=>a+r.paid,0)}];
+    }));
+    const reasons=[...new Set(invalid)];
+    if(!sourceFresh)reasons.push('source-not-fresh');
+    if(!historyComplete)reasons.push('history-incomplete');
+    for(const m of windows)for(const k of keys)if(w[k]>0&&!(typeof thresholds?.[m]?.[k]==='number'&&Number.isFinite(thresholds[m][k])&&thresholds[m][k]>0))reasons.push('thresholds-not-calibrated');
+    if(reasons.length)return {weights:w,metrics,mainRemainingMinutes:carryover,score:null,components:null,alertEligible:false,reasons:[...new Set(reasons)]};
+    const components=Object.fromEntries(keys.map(k=>{
+      if(!w[k])return [k,0];
+      const max=Math.max(...windows.map(m=>100*metrics[m][k]/thresholds[m][k]),k==='main'?100*carryover/thresholds[15].main:0);
+      return [k,Math.min(200,max)];
+    }));
+    const score=keys.reduce((a,k)=>a+w[k]*components[k]/100,0);
+    return {weights:w,metrics,mainRemainingMinutes:carryover,score,components,alertEligible:score>=100,reasons:[]};
+  }
+  return {defaults,normalizeWeights,mainCompletion,calculate};
+}
+const ksCongestionEngine=createCongestionEngine();
+if(typeof module!=='undefined'&&module.exports)module.exports=ksCongestionEngine;
+if(typeof window!=='undefined')window.ksCongestionEngine=ksCongestionEngine;
+
+function createPreviewAdapter(){
+ const rules=[[/버팔로|윙봉|윙&스틱|윙스틱|윙콤보/,5], [/새우강정|새우튀김/,4], [/감자튀김|웨지감자|18cm감자|감자스틱|감자/,3.5], [/고구마치즈스틱|칠리스치즈스틱|칠리치즈스틱|치즈스틱|치즈볼|치즈츄러스|치즈추로스|치즈치로스|츄러스/,3], [/김말이|잡채만두|만두튀김|소떡소떡/,3.5]];
+ const clean=s=>String(s||'').replace(/\s+/g,'').toLowerCase();
+ const side=s=>rules.find(([re])=>re.test(clean(s)))?.[1]??null;
+ function classify(items){
+   if(!Array.isArray(items)||!items.length)return {mainQuantity:0,sideWorkMinutes:0,unknown:1};
+   let mainQuantity=0,sideWorkMinutes=0,unknown=0;
+   const batches=new Map();
+   const add=(s,q)=>{const time=side(s);if(time===null)return false;const family=rules.findIndex(([re])=>re.test(clean(s)));const a=batches.get(family)||{count:0,time};a.count+=q;a.time=Math.max(a.time,time);batches.set(family,a);return true};
+   for(const item of items){
+     const name=clean(item?.name),qty=Number(item?.quantity);
+     if(!name||!Number.isInteger(qty)||qty<1||qty>100){unknown++;continue}
+     if(/닭강정|빅손순살|순살치킨/.test(name)){mainQuantity+=qty*(/두마리|2마리/.test(name)?2:1);if(/새우강정/.test(name))add('새우강정',qty)}
+     else if(!add(name,qty)&&!/펩시|사이다|콜라|음료|맥주|소주|랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥/.test(name))unknown++;
+     for(const opt of Array.isArray(item.options)?item.options:[]){
+       const s=clean(opt?.name);if(!s||/시즈닝|뿌리기|맛선택|소스추가|치즈마요|소스선택/.test(s))continue;
+       const q=Number(opt?.quantity??1);if(!Number.isInteger(q)||q<1||q>100){unknown++;continue}
+       if(side(s)!==null&&!(/새우강정/.test(name)&&/새우강정/.test(s)))add(s,q*qty);
+     }
+   }
+   // Provisional batch model, max three portions per same-family batch.
+   // Frying estimates are NOT owner verified; add owner-approved 30 seconds per portion.
+   for(const b of batches.values())sideWorkMinutes+=Math.ceil(b.count/3)*b.time+b.count*.5;
+   return {mainQuantity,sideWorkMinutes,unknown};
+ }
+ return {classify,side};
+}
+
+(()=>{'use strict';
+const E=window.ksCongestionEngine,A=createPreviewAdapter(),$=id=>document.getElementById(id),db=()=>window.__ksRealtimeClient||window.__ksSharedDb;
+const header=document.querySelector('body>header>.flex'),host=header?.firstElementChild;
+if(!host||!E||$('ksCongestionHeader285'))return;
+const labels={orders:'주문 집중도',main:'닭강정 조리 부담',side:'사이드 조리 부담',paid:'주문 금액'};
+const thresholds={5:{orders:3,main:12,side:8,paid:59290},10:{orders:5,main:18,side:12,paid:82300},15:{orders:6,main:24,side:16,paid:103500}};
+const el=(t,s)=>{const n=document.createElement(t);if(s!=null)n.textContent=s;return n},button=(s,fn)=>{const b=el('button',s);b.type='button';b.onclick=fn;return b};
+const style=el('style');style.textContent='#ksCongestionHeader285{display:flex;align-items:center;gap:6px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;padding:3px 0!important;min-height:22px!important;font-size:11px!important;max-width:100%}#ksCongestionHeader285[hidden]{display:none!important}.ksCgTrack{width:76px;height:6px;border-radius:8px;background:#d1d5db;overflow:hidden;display:inline-block}.ksCgFill{height:100%;display:block;width:0;background:#16a34a;transition:width .2s,background .2s}#ksCongestionDialog285{width:min(92vw,430px);max-height:82dvh;overflow:auto;padding:16px;border:1px solid var(--ks-line,#ddd);border-radius:14px;background:var(--ks-surface,#fff);color:var(--ks-text,#17243b)}#ksCongestionDialog285::backdrop{background:#0006}.ksCgRow{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.ksCgRow button{min-height:32px!important;font-size:12px!important;padding:5px 8px!important}.ksCgSlider{width:100%;accent-color:#2563eb}.ksCgNote{font-size:11px;line-height:1.5;color:var(--ks-muted,#64748b)}.ksCgGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px}.ksCgGrid>div{border:1px solid var(--ks-line,#ddd);border-radius:7px;padding:7px 3px}#ksCongestionDialog285 [hidden]{display:none!important}';document.head.append(style);
+const b=button('',()=>{if(!owner)return;if(!d.open)d.showModal();render()});b.id='ksCongestionHeader285';b.hidden=true;b.setAttribute('aria-label','매장 혼잡도 상세 (시범)');
+const title=el('span','혼잡도'),track=el('span'),fill=el('span'),scoreText=el('span','조회 대기');track.className='ksCgTrack';fill.className='ksCgFill';track.append(fill);b.append(title,track,scoreText);host.append(b);
+const d=el('dialog');d.id='ksCongestionDialog285';document.body.append(d);
+const head=el('div');head.className='ksCgRow';head.append(el('strong','매장 혼잡도 · 시범'),button('⚙ 설정',()=>{settings.hidden=!settings.hidden}),button('닫기',()=>d.close()));d.append(head);
+const msg=el('p'),details=el('div'),grid=el('div'),settings=el('section'),note=el('p');msg.className=note.className='ksCgNote';grid.className='ksCgGrid';settings.hidden=true;d.append(msg,details,grid,settings,note);
+const inputs={},vals={};
+for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();render()};}
+settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render()}));
+note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 사이드 튀김시간 3~5분은 임시 추정, 포장 30초 추가 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 포스·전화 주문 등 미수집 주문 제외 가능 · 자동 푸시 미연결';
+let owner='',epoch=0,busy=false,last=0,weights={...E.defaults},data=null,err='조회 대기',bound=false;
+const key=r=>JSON.stringify([r.channel,r.order_id,Date.parse(r.ordered_at)]);
+const storeKey=()=> 'ks-congestion-preview-v1:'+owner;
+function save(){if(!owner)return;try{localStorage.setItem(storeKey(),JSON.stringify(weights))}catch{}}
+function restore(){try{const w=JSON.parse(localStorage.getItem(storeKey())||'null');if(w){E.normalizeWeights(w);return Object.fromEntries(Object.keys(labels).map(k=>[k,Number(w[k]??E.defaults[k])]))}}catch{}return {...E.defaults}}
+const format=n=>Math.round(n).toLocaleString('ko-KR');
+function render(){
+ const norm=E.normalizeWeights(weights);for(const k of Object.keys(labels)){inputs[k].value=String(weights[k]);vals[k].textContent=norm[k].toFixed(0)+'%'}
+ let result=null;if(data){result=E.calculate({orders:data.rows,nowMs:Date.now(),weights,thresholds,sourceFresh:data.fresh&&Date.now()-data.at<180000,historyComplete:true})}
+ const score=result?.score;const color=score==null?'#94a3b8':score>=100?'#dc2626':score>=75?'#f97316':score>=50?'#eab308':'#16a34a';
+ fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'미확인':Math.round(score)+'%';scoreText.style.color=color;
+ msg.textContent=err+(data?' · '+new Date(data.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' · '+(data.fresh?'PC 연결 확인':'PC 연결 미확인')+' · 미분류 메뉴 '+data.unknown+'건':'');
+ details.replaceChildren();grid.replaceChildren();
+ if(result){for(const k of Object.keys(labels)){const r=el('div');r.className='ksCgRow';const n=el('span',labels[k]);const v=el('strong',result.components?Math.round(result.components[k])+'점':'—');r.append(n,v);details.append(r)}
+ for(const m of [5,10,15]){const v=result.metrics[m],cell=el('div');cell.append(el('strong',m+'분'),el('p',v.orders+'건'),el('p',format(v.paid)+'원'),el('small','닭 '+v.mainQuantity+'개 · 사이드 '+v.side.toFixed(1)+'분'));grid.append(cell)}
+ }
+}
+async function session(s){
+ const uid=s?.user?.id||'',n=++epoch;owner='';b.hidden=true;data=null;if(d.open)d.close();if(!uid)return;
+ try{const r=await db().rpc('store_owner_id');if(n!==epoch||r.error||r.data!==uid)return;owner=uid;weights=restore();b.hidden=false;last=0;err='조회 대기';render();void refresh()}catch{}
+}
+async function refresh(){
+ if(!owner||busy||document.hidden||$('app')?.classList.contains('hidden')||Date.now()-last<60000)return;
+ const u=owner,n=epoch;busy=true;last=Date.now();
+ try{
+ const from=new Date(Date.now()-90*60000).toISOString();
+ const [raw,edits,pc]=await Promise.all([
+ db().from('printer_orders_v14').select('channel,order_id,ordered_at,kind,gross,paid,discount,items').eq('owner_id',u).gte('ordered_at',from).order('ordered_at').limit(500),
+ db().from('printer_adjustments_v16').select('channel,order_id,ordered_at,action,id,gross,discount').eq('owner_id',u).gte('ordered_at',from).order('id').limit(500),
+ db().from('ks_pc_transfer_pilot_v1').select('heartbeat_at').eq('owner_id',u).eq('enabled',true).order('heartbeat_at',{ascending:false}).limit(1)
+ ]);
+ if(n!==epoch)return;if(raw.error||edits.error||pc.error)throw Error('주문/연결 조회 실패');
+ if(raw.data.length>=500||edits.data.length>=500)throw Error('조회 한도 초과');
+ const latest=new Map(edits.data.map(r=>[key(r),r])),rows=[];let unknown=0;
+ for(const r of raw.data){const x=latest.get(key(r));if(['cancel','exclude'].includes(x?.action)||/재조리/.test(String(r.kind||'')))continue;
+ const mapped=A.classify(r.items);unknown+=mapped.unknown;const amount=x&&x.action!=='restore'&&x.gross!=null?Number(x.gross)-Number(x.discount||0):r.paid==null?Number(r.gross)-Number(r.discount||0):Number(r.paid);
+ rows.push({key:key(r),atMs:Date.parse(r.ordered_at),eligible:true,mainQuantity:mapped.mainQuantity,sideWorkMinutes:mapped.sideWorkMinutes,paid:Math.max(0,amount)});
+ }
+ const age=Date.now()-Date.parse(pc.data?.[0]?.heartbeat_at);data={rows,unknown,at:Date.now(),fresh:Number.isFinite(age)&&age>=0&&age<7*60000};err='참고용 · 실조리 완료정보 미연동';
+ }catch(e){if(n===epoch){data=null;err='혼잡도 조회 실패'}}finally{busy=false;if(n===epoch)render()}
+}
+function bind(){if(bound||!db()?.auth)return;bound=true;db().auth.onAuthStateChange((event,s)=>{if(event==='TOKEN_REFRESHED'&&s?.user?.id===owner)return;setTimeout(()=>session(s),0)});db().auth.getSession().then(r=>session(r.data?.session)).catch(()=>{})}
+window.addEventListener('load',bind);bind();document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=0;refresh()}});setInterval(()=>{bind();refresh()},60000);$('logout')?.addEventListener('click',()=>{owner='';epoch++;data=null;b.hidden=true;if(d.open)d.close()});
+})();

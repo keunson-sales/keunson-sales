@@ -20,7 +20,7 @@ detail.append(summary,detailBody,collect,result,note);
 detail.addEventListener('toggle',()=>{toggle.textContent=detail.open?'닫기 ▴':'상세 ▾';toggle.setAttribute('aria-expanded',String(detail.open))});
 section.append(head,grid,toggle,detail);
 const mobile=window.matchMedia('(max-width:999px)');
-function place(){if(mobile.matches)headerTitle.append(section);else account.append(section)}
+function place(){const root=document.getElementById('filesView');if(root){root.prepend(section);return}if(mobile.matches)headerTitle.append(section);else account.append(section)}
 place();mobile.addEventListener?.('change',place);
 const dateTime=t=>t&&Number.isFinite(Date.parse(t))?new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'미확인';
 let owner='',busy=false,epoch=0,bound=false,last=0,selected='ads',rows=[],healthError=false,active=null,requestBusy=false,pollBusy=false,lastPoll=0,messages={};

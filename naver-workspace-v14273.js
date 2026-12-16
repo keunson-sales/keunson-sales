@@ -53,7 +53,7 @@ const metrics=n('div',null,'nvMetrics'),metric={};
 for(const [key,title] of [['server','서버 감시'],['pc','매장 PC'],['disk','디스크 여유'],['progress','개발 현황']]){const box=n('div',null,'nvMetric nvCard'),value=n('strong',key==='progress'?'11개 과제':'미확인'),sub=n('span',key==='progress'?'전체 완료 전':'조회 대기');box.append(n('small',title),value,sub);metrics.append(box);metric[key]={value,sub,box};}sec.append(metrics);
 function setMetric(key,value,sub,cls='nvMuted'){const m=metric[key];if(!m)return;m.value.textContent=value;m.value.className=cls;m.sub.textContent=sub;m.box.dataset.tone=cls;}
 const info=n('p','조회 대기','nvInfo nvMuted');info.setAttribute('role','status');sec.append(info);const legend=n('div',null,'nvLegend');for(const [label,cls] of [['정상','nvOk'],['검토','nvWarn'],['문제','nvErr'],['중지·대기','nvMuted']])legend.append(n('span',label,cls));sec.append(legend);
-const tabs=n('div',null,'nvTabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','네이버서버 메뉴');sec.append(tabs);
+const tabs=n('div',null,'nvTabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','서버 메뉴');sec.append(tabs);
 const progress=n('div'),status=n('div');progress.id='nvProgress273';status.id='nvStatus273';
 progress.setAttribute('role','tabpanel');status.setAttribute('role','tabpanel');
 const buttons=[];
