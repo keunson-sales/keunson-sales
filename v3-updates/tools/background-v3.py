@@ -58,15 +58,15 @@ def main():
     args=p.parse_args()
     from datetime import date
     day=date.fromisoformat(args.date).isoformat() if args.date else None
-    if args.watch and args.target!="baemin.reviews":p.error("--watch requires baemin.reviews")
+    if args.watch and args.target not in ("baemin.reviews","baemin.watch"):p.error("--watch requires baemin.reviews or baemin.watch")
     if args.date and args.target!='baemin.settlement':p.error('--date is only for settlement')
     root=Path(__file__).resolve().parent
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
-    if args.watch and active.get("generation")!=34:raise SystemExit("Install Gen34 first.")
+    if args.watch and (active.get("generation") not in (34,35) or (args.target=="baemin.watch" and active.get("generation")!=35)):raise SystemExit("Install Gen35 for combined watch.")
     name="KeunsonV3Test_"+str(os.getpid())
     stop_file=root/("v3-review-stop-"+str(os.getpid())+".flag")
     stop_file.unlink(missing_ok=True)
