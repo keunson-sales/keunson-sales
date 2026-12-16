@@ -69,7 +69,37 @@ function createCongestionEngine(){
     const score=keys.reduce((a,k)=>a+w[k]*components[k]/100,0);
     return {weights:w,metrics,mainRemainingMinutes:carryover,score,components,alertEligible:score>=100,reasons:[]};
   }
-  return {defaults,normalizeWeights,mainCompletion,calculate};
+  function estimateCompletion(orders,nowMs){
+    const baskets=[-Infinity,-Infinity,-Infinity],jobs=[],seen=new Set();
+    const rows=orders.filter(r=>r.eligible===true).slice().sort((a,b)=>a.atMs-b.atMs||a.key.localeCompare(b.key));
+    for(const r of rows){
+      if(seen.has(r.key)||!Number.isFinite(r.atMs)||r.atMs>nowMs||!Number.isInteger(r.mainQuantity)||r.mainQuantity<0||!Number.isFinite(r.sideWorkMinutes)||r.sideWorkMinutes<0)return null;
+      seen.add(r.key);
+      const batches=Array.isArray(r.sideBatches)?r.sideBatches:[];
+      const extra=Number(r.comboExtraMinutes||0),combos=Number(r.comboCount||0);
+      if(!Number.isFinite(extra)||extra<0||!Number.isInteger(combos)||combos<0||combos>r.mainQuantity)return null;
+      const tasks=[];
+      for(let i=0;i<r.mainQuantity;i++)tasks.push({fry:2.5,main:true,extra:i<combos?extra/combos:0});
+      for(const x of batches){
+        if(!Number.isFinite(x.fry)||x.fry<=0||!Number.isFinite(x.finish)||x.finish<=0)return null;
+        tasks.push({fry:x.fry,finish:x.finish,main:false});
+      }
+      if(Math.abs(batches.reduce((s,x)=>s+x.fry+x.finish,0)+extra-r.sideWorkMinutes)>1e-6)return null;
+      for(const t of tasks){
+        const i=baskets.indexOf(Math.min(...baskets));
+        const ready=Math.max(r.atMs,baskets[i])+t.fry*MIN;
+        baskets[i]=ready;jobs.push({...t,ready});
+      }
+    }
+    jobs.sort((a,b)=>a.ready-b.ready);
+    let finish=-Infinity;
+    for(const t of jobs){
+      const duration=t.main?(finish>=t.ready?3:3.5)+t.extra:t.finish;
+      finish=Math.max(finish,t.ready)+duration*MIN;
+    }
+    return {remainingMinutes:Math.max(0,(finish-nowMs)/MIN)};
+  }
+  return {defaults,normalizeWeights,mainCompletion,calculate,estimateCompletion};
 }
 const ksCongestionEngine=createCongestionEngine();
 if(typeof module!=='undefined'&&module.exports)module.exports=ksCongestionEngine;
@@ -91,7 +121,7 @@ function createPreviewAdapter(){
  const side=s=>{const i=family(s);return i<0?null:(rules[i][1]+30)/60};
  function classify(items){
    if(!Array.isArray(items)||!items.length)return {mainQuantity:0,sideWorkMinutes:0,unknown:1};
-   let mainQuantity=0,sideWorkMinutes=0,unknown=0;
+   let mainQuantity=0,sideWorkMinutes=0,unknown=0,comboCount=0;const sideBatches=[];
    const batches=new Map();
    const add=(s,q)=>{const i=family(s);if(i<0)return false;const a=batches.get(i)||{count:0,seconds:rules[i][1]};a.count+=q;batches.set(i,a);return true};
    for(const item of items){
@@ -99,7 +129,7 @@ function createPreviewAdapter(){
      if(!name||!Number.isInteger(qty)||qty<1||qty>100){unknown++;continue}
      const kim=/김규원/.test(name)&&/닭강정/.test(name)&&/새우강정/.test(name);
      const main=/닭강정|빅손순살|순살치킨/.test(name)&&!/비조리/.test(name);
-     if(kim){mainQuantity+=qty;sideWorkMinutes+=2.5*qty}
+     if(kim){mainQuantity+=qty;sideWorkMinutes+=2.5*qty;comboCount+=qty}
      else if(main){mainQuantity+=qty*(/두마리|2마리/.test(name)?2:1);if(/새우강정/.test(name))add('새우강정',qty)}
      else if(!add(name,qty)&&!/펩시|사이다|콜라|음료|맥주|소주|랜치소스|시즈닝|소스추가|무추가|치킨무|물티슈|젓가락|공기밥|비조리/.test(name))unknown++;
      for(const opt of Array.isArray(item.options)?item.options:[]){
@@ -112,8 +142,10 @@ function createPreviewAdapter(){
        add(s,q*qty);
      }
    }
-   for(const b of batches.values())sideWorkMinutes+=(Math.ceil(b.count/3)*b.seconds+b.count*30)/60;
-   return {mainQuantity,sideWorkMinutes,unknown};
+   for(const b of batches.values()){
+     for(let n=b.count;n>0;n-=3){const fry=b.seconds/60,finish=Math.min(n,3)*.5;sideBatches.push({fry,finish});sideWorkMinutes+=fry+finish;}
+   }
+   return {mainQuantity,sideWorkMinutes,unknown,sideBatches,comboCount,comboExtraMinutes:comboCount*2.5};
  }
  return {classify,side};
 }
@@ -171,9 +203,9 @@ async function refresh(){
  if(n!==epoch)return;if(raw.error||edits.error||pc.error)throw Error('주문/연결 조회 실패');
  if(raw.data.length>=500||edits.data.length>=500)throw Error('조회 한도 초과');
  const latest=new Map(edits.data.map(r=>[key(r),r])),rows=[];let unknown=0;
- for(const r of raw.data){const x=latest.get(key(r));if(['cancel','exclude'].includes(x?.action)||/재조리/.test(String(r.kind||'')))continue;
+ for(const r of raw.data){const x=latest.get(key(r));if(['cancel','exclude'].includes(x?.action)||/재조리/.test(String(r.kind||'')+' '+String(r.order_id||'')))continue;
  const mapped=A.classify(r.items);unknown+=mapped.unknown;const amount=x&&x.action!=='restore'&&x.gross!=null?Number(x.gross)-Number(x.discount||0):r.paid==null?Number(r.gross)-Number(r.discount||0):Number(r.paid);
- rows.push({key:key(r),atMs:Date.parse(r.ordered_at),eligible:true,mainQuantity:mapped.mainQuantity,sideWorkMinutes:mapped.sideWorkMinutes,paid:Math.max(0,amount)});
+ rows.push({key:key(r),atMs:Date.parse(r.ordered_at),eligible:true,mainQuantity:mapped.mainQuantity,sideWorkMinutes:mapped.sideWorkMinutes,sideBatches:mapped.sideBatches||[],comboCount:mapped.comboCount||0,comboExtraMinutes:mapped.comboExtraMinutes||0,paid:Math.max(0,amount)});
  }
  const age=Date.now()-Date.parse(pc.data?.[0]?.heartbeat_at);data={rows,unknown,at:Date.now(),fresh:Number.isFinite(age)&&age>=0&&age<7*60000};err='참고용 · 실조리 완료정보 미연동';
  }catch(e){if(n===epoch){data=null;err='혼잡도 조회 실패'}}finally{busy=false;if(n===epoch)render()}
