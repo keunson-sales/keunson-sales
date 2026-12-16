@@ -4466,4 +4466,43 @@ html.force-mobile-cal #app #homeCalendar .cal-week-total.ksCalFuture270{display:
 </style>
 <script src="naver-workspace-v14273.js?v=10" defer></script>
 <script src="business-upgrades-v14281.js?v=4" defer></script>
+
+<style id="ks-calendar-compact-v14282">
+/* Compact month calendar: layout only; weekly calculations and reference events unchanged. */
+@media(max-width:760px){#app #homeView :is(.cal-week,#homeCalendar.cal-days){gap:3px!important}
+#app #homeView .cal-week>div{padding:3px 0 4px!important;line-height:1.2!important}
+#app #homeCalendar .cal-day:not(.cal-week-total){min-height:90px!important;height:auto!important;padding:4px 2px!important;gap:0!important;border-radius:6px!important}
+#app #homeCalendar .cal-day:not(.cal-week-total) .cal-date{flex:0 0 16px!important;height:16px!important;min-height:16px!important;line-height:16px!important;margin:0 0 2px!important}
+#app #homeCalendar .cal-day:not(.cal-week-total) :is(.cal-money,.cal-profit){min-height:12.5px!important;line-height:12.5px!important;padding:0!important;margin:0!important}
+#app #homeCalendar .cal-day:not(.cal-week-total).ksCalFuture270 :is(.cal-money,.cal-profit){display:none!important}
+#app #homeCalendar .ksCalRefIcon267{padding:1px!important;font-size:11px!important}
+#app #homeCalendar .cal-day.cal-week-total{flex-direction:row!important;flex-wrap:nowrap!important;justify-content:space-between!important;align-items:center!important;gap:2px!important;grid-column:1/-1!important;min-height:0!important;height:auto!important;padding:5px 4px!important;border-radius:7px!important}
+#app #homeCalendar .cal-day.cal-week-total > .cal-date{display:none!important}
+#app #homeCalendar .cal-day.cal-week-total :is(.cal-money,.cal-profit){display:inline-flex!important;flex:0 1 auto!important;align-items:baseline!important;justify-content:center!important;width:auto!important;min-width:0!important;min-height:13px!important;line-height:13px!important;font-size:clamp(8px,2.45vw,11px)!important;gap:2px!important;white-space:nowrap!important;margin:0!important;padding:0!important}
+#app #homeCalendar .cal-day.cal-week-total :is(.cal-field-label,.cal-value){white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;flex:0 0 auto!important;width:auto!important;font-size:inherit!important;letter-spacing:-.045em!important}
+#app #homeCalendar .cal-day.cal-week-total .cal-value{font-weight:750!important;font-variant-numeric:tabular-nums!important}
+#app #homeCalendar .cal-day.cal-week-total.ksCalFuture270{display:none!important}
+}
+html.force-mobile-cal #app #homeView :is(.cal-week,#homeCalendar.cal-days){gap:3px!important}
+html.force-mobile-cal #app #homeView .cal-week>div{padding:3px 0 4px!important;line-height:1.2!important}
+html.force-mobile-cal #app #homeCalendar .cal-day:not(.cal-week-total){min-height:90px!important;height:auto!important;padding:4px 2px!important;gap:0!important;border-radius:6px!important}
+html.force-mobile-cal #app #homeCalendar .cal-day:not(.cal-week-total) .cal-date{flex:0 0 16px!important;height:16px!important;min-height:16px!important;line-height:16px!important;margin:0 0 2px!important}
+html.force-mobile-cal #app #homeCalendar .cal-day:not(.cal-week-total) :is(.cal-money,.cal-profit){min-height:12.5px!important;line-height:12.5px!important;padding:0!important;margin:0!important}
+html.force-mobile-cal #app #homeCalendar .cal-day:not(.cal-week-total).ksCalFuture270 :is(.cal-money,.cal-profit){display:none!important}
+html.force-mobile-cal #app #homeCalendar .ksCalRefIcon267{padding:1px!important;font-size:11px!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total{flex-direction:row!important;flex-wrap:nowrap!important;justify-content:space-between!important;align-items:center!important;gap:2px!important;grid-column:1/-1!important;min-height:0!important;height:auto!important;padding:5px 4px!important;border-radius:7px!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total > .cal-date{display:none!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total :is(.cal-money,.cal-profit){display:inline-flex!important;flex:0 1 auto!important;align-items:baseline!important;justify-content:center!important;width:auto!important;min-width:0!important;min-height:13px!important;line-height:13px!important;font-size:clamp(8px,2.45vw,11px)!important;gap:2px!important;white-space:nowrap!important;margin:0!important;padding:0!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total :is(.cal-field-label,.cal-value){white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;flex:0 0 auto!important;width:auto!important;font-size:inherit!important;letter-spacing:-.045em!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total .cal-value{font-weight:750!important;font-variant-numeric:tabular-nums!important}
+html.force-mobile-cal #app #homeCalendar .cal-day.cal-week-total.ksCalFuture270{display:none!important}
+
+@media(min-width:761px){
+html:not(.force-mobile-cal) #app #homeCalendar .cal-day:not(.cal-week-total){min-height:98px!important;padding:4px 5px!important}
+html:not(.force-mobile-cal) #app #homeCalendar .cal-day .cal-date{flex:0 0 16px!important;height:16px!important;min-height:16px!important;line-height:16px!important;margin:0 0 2px!important}
+html:not(.force-mobile-cal) #app #homeCalendar .cal-day :is(.cal-money,.cal-profit){min-height:14px!important;line-height:14px!important}
+html:not(.force-mobile-cal) #app #homeCalendar .cal-day.cal-week-total{min-height:98px!important;padding:4px 5px!important}
+html:not(.force-mobile-cal) #app #homeCalendar .cal-day.cal-week-total > .cal-date{visibility:hidden!important}
+}
+</style>
 </body></html>
