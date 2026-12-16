@@ -66,10 +66,18 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42,43) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
-    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42))):raise SystemExit("Install Gen35 for combined watch.")
-    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42):raise SystemExit("Install Gen37 first.")
+    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42,43) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42,43))):raise SystemExit("Install Gen35 for combined watch.")
+    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42,43):raise SystemExit("Install Gen37 first.")
+    os.environ.pop("KEUNSON_V3_REVIEW_OPS",None)
+    if active.get("generation")==43:
+        import hashlib
+        adapter=root/"review-ops-v3.py"
+        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!="c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b":
+            raise SystemExit("Install verified Gen43 review-ops-v3.py first.")
+        compile(adapter.read_bytes(),str(adapter),"exec")
+        os.environ["KEUNSON_V3_REVIEW_OPS"]=str(adapter)
     name="KeunsonV3Test_"+str(os.getpid())
     stop_file=root/("v3-review-stop-"+str(os.getpid())+".flag")
     stop_file.unlink(missing_ok=True)
