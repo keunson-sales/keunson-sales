@@ -1,0 +1,104 @@
+"""Independent read-only V3 pilot CLI."""
+import argparse, asyncio, json, os, sys
+from playwright.async_api import async_playwright
+from core import VERSION, BASE, ORIGINS, MODULES, PilotError, config, routes, log, Engine, guard, screen_evidence, origin, PageManager, PORTAL_NAMES, portal_links, portal_report, save_portal_report, parse_portal_choices, coupang_saved_data
+from adapters.baemin_ads import ads, find_money, parse_amounts
+from adapters.baemin_reviews import reviews
+from adapters.management import management
+
+async def inspect_all(engine,cfg):
+    # Links are displayed on a local about:blank page. Only the operator opens them.
+    from html import escape
+    landing=engine.ctx.pages[0] if engine.ctx.pages else await engine.ctx.new_page()
+    links=portal_links(cfg)
+    names={'baemin':'배달의민족 광고','coupang':'쿠팡이츠 리뷰','yogiyo':'요기요 리뷰'}
+    items=''.join(f'<li><a target="_blank" rel="noopener noreferrer" href="{escape(links[p],quote=True)}">{names[p]}</a></li>' for p in PORTAL_NAMES)
+    await landing.set_content('<meta charset="utf-8"><title>V3 연결 확인</title><h1>배달앱 수동 접속 확인</h1><p>링크를 직접 클릭하고 로그인 및 매장 화면을 확인하세요. 제한 안내가 나오면 재시도하지 마세요.</p><ul>'+items+'</ul><p>확인 후 PowerShell에서 결과를 입력하세요.</p>')
+    print('브라우저에서 배민/쿠팡/요기요 링크를 각각 직접 열어 확인하세요.',flush=True)
+    print('결과를 배민 쿠팡 요기요 순서로 입력: 1=정상 화면, 2=로그인 필요, 3=접근 제한, 4=기타 오류, 0=미확인',flush=True)
+    print('예: 1 1 2',flush=True)
+    choices=parse_portal_choices(await asyncio.to_thread(input))
+    urls=[p.url for p in engine.ctx.pages if not p.is_closed()]
+    result=portal_report(urls,choices)
+    save_portal_report(result)
+    log('MANUAL_PORTAL_CHECK', 'management',result)
+
+async def run(args):
+    cfg=config();urls=routes(cfg);BASE.mkdir(parents=True,exist_ok=True)
+    profile=BASE/'profiles'/args.mode
+    if args.command=='login' and args.mode=='shell':raise PilotError('LOGIN_REQUIRES_FULL_BROWSER')
+    if args.target.startswith('baemin.') and args.command=='probe':
+        raise PilotError('PORTAL_AUTOMATION_REVIEW_REQUIRED', {'prior_headless_result':'PORTAL_RESTRICTED','db_write':False})
+    if args.target.startswith('baemin.') and args.command=='login':
+        raise PilotError('USE_MANUAL_INSPECT', {'db_write':False})
+    if args.command=='inspect' and (args.target not in ('management','baemin.ads','baemin.reviews') or args.mode!='chromium'):
+        raise PilotError('INSPECT_MANUAL_ONLY')
+    # Prevent two local pilot processes from opening the same persistent profile.
+    lock=BASE/'pilot.lock'
+    try: fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY);os.write(fd,str(os.getpid()).encode());os.close(fd)
+    except FileExistsError: raise PilotError('PILOT_LOCKED') from None
+    try:
+        async with async_playwright() as pw:
+            engine=Engine(pw,profile,args.mode,args.command in ('login','inspect'))
+            try:
+                await engine.start()
+                if args.command=='inspect' and args.target=='management':
+                    await inspect_all(engine,cfg);return
+                if args.command=='inspect':
+                    # Do not navigate or reload the portal programmatically. The owner chooses
+                    # whether to open the normal site manually for one diagnostic read.
+                    p=engine.ctx.pages[0] if engine.ctx.pages else await engine.ctx.new_page()
+                    print('전용 브라우저에서 아래 주소를 직접 열고 화면을 확인한 뒤 Enter. 자동 접속/새로고침/클릭은 하지 않습니다.',flush=True)
+                    print(urls[args.target],flush=True)
+                    await asyncio.to_thread(input)
+                    candidates=[tab for tab in engine.ctx.pages if not tab.is_closed() and origin(tab.url)==ORIGINS['baemin']]
+                    if len(candidates)!=1: raise PilotError('MANUAL_TAB_NOT_UNIQUE',{'matching_tabs':len(candidates)})
+                    p=candidates[0]
+                    text=await guard(p,ORIGINS['baemin'])
+                    result=screen_evidence(text)
+                    from urllib.parse import urlsplit
+                    result.update({'target_path_matches':urlsplit(p.url).path.rstrip('/')==urlsplit(urls[args.target]).path.rstrip('/'), 'store_name_visible': ''.join(cfg['baemin']['store_name'].split()) in ''.join(text.split()), 'db_write':False, 'manual_inspection':True, 'headless_verified':False})
+                    if args.target=='baemin.ads' and result['target_path_matches'] and result['campaign_heading']:
+                        result['amounts']=parse_amounts(text)
+                        result['identity_verified']=result['store_name_visible']
+                    log('MANUAL_SCREEN_DIAGNOSTIC',args.target,result);return
+                if args.command=='login':
+                    await engine.page(args.target,urls[args.target]);print('전용 브라우저에서 직접 로그인하세요. 비밀번호나 쿠키를 채팅에 보내지 마세요. 완료 후 이 창에서 Enter.',flush=True)
+                    await asyncio.to_thread(input)
+                    await guard(engine.pages[args.target],ORIGINS['management' if args.target=='management' else 'baemin'])
+                    log('LOGIN_WINDOW_CLOSED',args.target,{'verified_session':False});return
+                if args.command=='probe' and args.target=='management':
+                    manager=PageManager(engine)
+                    try:
+                        async with manager.task('management', urls['management']) as p:
+                            await p.wait_for_load_state('load',timeout=20000)
+                            result=await management(p)
+                            try:
+                                result['coupang_saved_data']=await coupang_saved_data(p)
+                            except Exception as e:
+                                result['coupang_saved_data']={'code':'READ_ERROR','type':type(e).__name__,'db_write':False,'portal_requests':0}
+                        async with manager.task('management', urls['management']) as reused:
+                            result['page_reused']=reused is p
+                        result['page_manager']=manager.status()
+                        log('READ_VERIFIED' if all(v.startswith('READ_OK') for v in result['tables'].values()) else 'PILOT_READ_PARTIAL',args.target,result)
+                    finally:
+                        await manager.close()
+                    return
+                if args.command=='probe':
+                    p=await engine.page(args.target,urls[args.target]);await p.wait_for_load_state('load',timeout=20000)
+                    result=await (management(p) if args.target=='management' else ads(p,cfg) if args.target=='baemin.ads' else reviews(p,cfg))
+                    code='READ_VERIFIED' if args.target=='management' and all(v.startswith('READ_OK') for v in result['tables'].values()) else 'PILOT_READ_PARTIAL' if not result.get('complete') else 'PILOT_READ_MATCHED'
+                    log(code,args.target,result)
+            finally: await engine.close()
+    finally: lock.unlink(missing_ok=True)
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['login','probe','status','inspect']);p.add_argument('target',nargs='?',choices=['management','baemin.ads','baemin.reviews'],default='management');p.add_argument('--mode',choices=['chromium','shell'],default='chromium');p.add_argument('--allow-portal-read',action='store_true');a=p.parse_args()
+    if a.command=='status':
+        from ad_rules import VERSION as ad_rules_version
+        print(json.dumps({'version':VERSION,'ad_rules_version':ad_rules_version,'modules':MODULES},ensure_ascii=False,indent=2));return
+    try:asyncio.run(run(a))
+    except PilotError as e:log(str(e),a.target,e.details);sys.exit(2)
+    except Exception as e:log('ENGINE_OR_NETWORK_ERROR',a.target,{'type':type(e).__name__});sys.exit(3)
+
+if __name__=='__main__':main()
