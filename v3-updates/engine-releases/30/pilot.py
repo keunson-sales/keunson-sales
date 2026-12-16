@@ -99,12 +99,12 @@ async def review_card_evidence(page):
           const rating_source=rating===null?null:labelScores.includes(rating)?'SEMANTIC_LABEL':'STAR_GROUP';
           const replyMarker=reply.test(t);
           const row={review_id:keys[0],created_at_text:d,rating,rating_source,star_groups:stars.groups,reply_marker:replyMarker,raw_card_text:t};
-          if(!best||(!best.rating&&rating)||(!best.reply_marker&&replyMarker)||(!best.star_groups.length&&stars.groups.length))best=row;
+          if(!best||(!best.rating&&rating)||(Boolean(best.rating)===Boolean(rating)&&((!best.reply_marker&&replyMarker)||(!best.star_groups.length&&stars.groups.length))))best=row;
           if(rating&&replyMarker)break;
         }
         if(best){
           const prior=cards.get(best.review_id);
-          if(!prior||(!prior.rating&&best.rating)||(!prior.reply_marker&&best.reply_marker)||(!prior.star_groups.length&&best.star_groups.length))cards.set(best.review_id,best);
+          if(!prior||(!prior.rating&&best.rating)||(Boolean(prior.rating)===Boolean(best.rating)&&((!prior.reply_marker&&best.reply_marker)||(!prior.star_groups.length&&best.star_groups.length))))cards.set(best.review_id,best);
         }
       }
       const body=tx(document.body),labels=['미답변','미답변 리뷰','답변하지 않은 리뷰','답변하기','답변 작성','답변 등록','답글 작성','답글 쓰기','답글쓰기','답글 달기','답글달기','답글 등록','댓글 작성','답글 수정','답변 수정','전체 리뷰','최신순','다음','더보기'];
