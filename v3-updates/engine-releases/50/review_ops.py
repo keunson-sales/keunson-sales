@@ -305,7 +305,7 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
  if(document.querySelector('input[type=password]')||/10057|과도한 요청|요청이 너무 많|서비스 이용이 일시적으로 제한|접속이 제한|요청 한도|비정상\s*동작|이용이 제한|잠시\s*후 다시 시도|Too Many Requests|Access Denied|Forbidden/i.test(text))throw Error('PORTAL_RESTRICTED_OR_LOGIN');
  const norm=s=>String(s||'').replace(/\s+/g,' ').trim(),visible=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none',active=e=>visible(e)&&!e.disabled&&!e.readOnly&&e.getAttribute('aria-disabled')!=='true';
  if(!/^\/shops\/\d+\/ad\/campaign\/\d+$/.test(args.path)||location.pathname.replace(/\/$/,'')!==args.path)throw Error('STORE_CAMPAIGN_UNVERIFIED');
- const title=/광고\s*금액\s*수정/;
+ const title=/광고\s*(?:금액\s*(?:수정|변경)|비\s*[·ㆍ/]?\s*예산\s*(?:변경|설정|수정))/;
  // Post-submit inspection is distinct from edit validation. Do not assume every modal closes.
  if(action==='postState'||action==='confirm'){
   const positive=/^(?:(?:네[,.]?\s*)?(?:확인|적용|변경|수정)(?:하기|할게요|하겠습니다|합니다|할래요)?|예|네)$/;
@@ -361,12 +361,12 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
  }
  if(action==='open'){
   if(title.test(text)&&[...document.querySelectorAll('input[type=text]')].some(e=>visible(e)&&/^50원\s*~\s*1000원까지$/.test(e.placeholder)))throw Error('EDIT_ALREADY_OPEN');
-  const exact=/^(?:입찰가 변경|광고 금액 수정|광고금액 수정|광고 금액 변경|광고금액 변경|희망가 변경|클릭당 희망 광고금액 변경|희망 광고금액 변경)$/;
+  const exact=/^(?:광고비\s*[·ㆍ/]?\s*예산\s*(?:변경|수정)|입찰가 변경|광고 금액 수정|광고금액 수정|광고 금액 변경|광고금액 변경|희망가 변경|클릭당 희망 광고금액 변경|희망 광고금액 변경)$/;
   const candidates=[...document.querySelectorAll('button,[role=button]')].filter(e=>active(e)&&exact.test(norm(e.innerText)));
   let matches=candidates;
   if(!matches.length){matches=[...document.querySelectorAll('button,[role=button]')].filter(e=>{if(!active(e)||norm(e.innerText)!=='변경')return false;let p=e.parentElement;for(let i=0;p&&i<3;i++,p=p.parentElement){const s=norm(p.innerText);if(s.length<500&&/클릭당\s*(?:희망\s*)?광고금액|입찰가|희망가/.test(s)&&!/(?:월 예산|카테고리|광고 노출)/.test(s))return true;}return false;});}
   if(matches.length!==1)throw Error('EDIT_BUTTON_UNVERIFIED');
-  matches[0].click();return true;
+  document.querySelectorAll('[data-ks-bid-open]').forEach(e=>e.removeAttribute('data-ks-bid-open'));matches[0].setAttribute('data-ks-bid-open','1');return true;
  }
  const inputs=[...document.querySelectorAll('input[type=text]')].filter(active);
  const bids=inputs.filter(e=>/^50원\s*~\s*1000원까지$/.test(e.placeholder)),budgets=inputs.filter(e=>/^5만\s*~\s*1000만원까지$/.test(e.placeholder));
@@ -388,12 +388,11 @@ BID_PORTAL=r"""([action,args])=>(function ksBidPortal243(action,args={}){
  if(!Number.isInteger(args.target)||args.target<50||args.target>1000||monthly!==args.budget)throw Error('BUDGET_OR_TARGET_MISMATCH');
  if(action==='fill'){
   if(cpc!==args.before)throw Error('CURRENT_CPC_CHANGED');
-  const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;if(!setter)throw Error('INPUT_SETTER_UNVERIFIED');
-  bid.focus();setter.call(bid,String(args.target));bid.dispatchEvent(new Event('input',{bubbles:true}));bid.dispatchEvent(new Event('change',{bubbles:true}));bid.blur();return true;
+  document.querySelectorAll('[data-ks-bid-input]').forEach(e=>e.removeAttribute('data-ks-bid-input'));bid.setAttribute('data-ks-bid-input','1');return true;
  }
  if(action==='submit'){
   if(cpc!==args.target||buttons.length!==1)throw Error('SUBMIT_FIELDS_UNVERIFIED');
-  buttons[0].click();return true;
+  document.querySelectorAll('[data-ks-bid-apply]').forEach(e=>e.removeAttribute('data-ks-bid-apply'));buttons[0].setAttribute('data-ks-bid-apply','1');return true;
  }
  throw Error('UNKNOWN_ACTION');
 })(action,args)"""
@@ -549,13 +548,18 @@ async def bid_tick(page,db,cfg,checked,refresh,save_observation,report,stopping)
             return
         await report('partial','BID_CHECKING')
         stage='OPEN_EDIT'
+        # The collector already has the service-management campaign detail open.
         await portal('open')
+        await page.locator('[data-ks-bid-open="1"]').click(timeout=5000)
         stage='EDIT_VALUES'
         edit=await wait_for(lambda:portal('read'),lambda v:v and v.get('ready'),12,'BID_EDIT_NOT_READY')
         if edit['cpc']!=before['cpc'] or edit['budget']!=before['budget'] or edit['mode']!='manual':raise PilotError('BID_EDIT_VALUES_MISMATCH')
         args={'before':before['cpc'],'budget':before['budget'],'target':target['price']}
         stage='FILL_CPC'
         await portal('fill',args)
+        field=page.locator('[data-ks-bid-input="1"]')
+        await field.fill(str(target['price']),timeout=5000)
+        await field.blur(timeout=3000)
         await wait_for(lambda:portal('read'),lambda v:v and v.get('ready') and v.get('cpc')==target['price'] and v.get('budget')==before['budget'] and v.get('mode')=='manual',5,'BID_FILL_UNVERIFIED')
         stage='SCHEDULE_RECHECK'
         await authorized()
@@ -563,6 +567,7 @@ async def bid_tick(page,db,cfg,checked,refresh,save_observation,report,stopping)
         await record('BID_SUBMITTING')
         submitted=True
         await portal('submit',args)
+        await page.locator('[data-ks-bid-apply="1"]').click(timeout=5000)
         stage='POST_APPLY'
         confirmed=False;post=None;deadline=time.monotonic()+25
         while time.monotonic()<deadline:
