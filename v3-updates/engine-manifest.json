@@ -1,0 +1,9 @@
+{
+  "schema": 2,
+  "generation": 3,
+  "base_generation": 2,
+  "module": "v3.application",
+  "files": {
+    "core.py": "5ef784c55a1ae0bc991b40534222ae5e6a702c1854ab1032b9d533262252abf6"
+  }
+}
