@@ -62,8 +62,8 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24) or (active.get("generation")==22 and args.target!="baemin.settlement"):
-        raise SystemExit("Install Gen23 or Gen24 for ad/review read test.")
+    if active.get("generation") not in (22,23,24,25) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+        raise SystemExit("Install Gen23 through Gen25 for ad/review read test.")
     name="KeunsonV3Test_"+str(os.getpid())
     desk=U.CreateDesktopW(name,None,None,0,0x01ff,None)
     if not desk:raise C.WinError(C.get_last_error())
