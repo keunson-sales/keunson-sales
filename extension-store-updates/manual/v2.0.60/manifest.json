@@ -2,7 +2,7 @@
   "schema": 1,
   "generation": 60,
   "version": "2.0.60",
-  "source_commit": "5ba319bb43dff573c6450081dd1c910f0399e0c8",
+  "source_commit": "0d08008bb9369903203383dfdb63be824b6234f8",
   "files": [
     {
       "name": "manifest.json",
@@ -55,8 +55,8 @@
     {
       "name": "store/ads-worker.js",
       "path": "extension-store-updates/releases/0060/store/ads-worker.js",
-      "size": 93,
-      "sha256": "4f869c518ec2f545e72fab8ba7e4153b8f3b0eaef353e50338033f3b9604cb71"
+      "size": 13221,
+      "sha256": "34b885d6cd10a091fb83727e62dcd4c0e3b21861855111d13f8df6d980c14ae2"
     },
     {
       "name": "store/mobile-worker.js",
@@ -373,8 +373,8 @@
     {
       "name": "store/review-worker-v239.js",
       "path": "extension-store-updates/releases/0060/store/review-worker-v239.js",
-      "size": 93,
-      "sha256": "4f869c518ec2f545e72fab8ba7e4153b8f3b0eaef353e50338033f3b9604cb71"
+      "size": 11676,
+      "sha256": "39f50eeec1901936ab72d6473bfc5720d47c34ac5f179ded77a8067d50bd2704"
     },
     {
       "name": "store/baemin-bid-options-v240.js",
@@ -571,8 +571,8 @@
     {
       "name": "store-lifecycle-v246.js",
       "path": "extension-store-updates/releases/0060/store-lifecycle-v246.js",
-      "size": 53023,
-      "sha256": "a97d56fb5588629b1bb17fea9d3a5dd081a67e7ec441557e7522eb19858ad245"
+      "size": 17400,
+      "sha256": "2e2c4de6479bfba0e5d90009fcae0cc2a5d46c548b2f5ed1658b120957d29385"
     },
     {
       "name": "reconnect-worker-v246.js",
@@ -601,8 +601,8 @@
     {
       "name": "store/mobile-worker-v246.js",
       "path": "extension-store-updates/releases/0060/store/mobile-worker-v246.js",
-      "size": 93,
-      "sha256": "4f869c518ec2f545e72fab8ba7e4153b8f3b0eaef353e50338033f3b9604cb71"
+      "size": 10866,
+      "sha256": "eadf5216da99d1c608a708496a9fe778f1a66eb06836612751344e345ea2b95d"
     }
   ]
 }
