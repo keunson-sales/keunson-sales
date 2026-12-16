@@ -53,7 +53,7 @@ def browser_windows(desktop):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--date")
-    p.add_argument("--target",choices=("baemin.scan","baemin.ads","baemin.reviews","baemin.settlement"),default="baemin.scan")
+    p.add_argument("--target",choices=("baemin.scan","baemin.watch","baemin.ads","baemin.reviews","baemin.settlement"),default="baemin.scan")
     args=p.parse_args()
     from datetime import date
     day=date.fromisoformat(args.date).isoformat() if args.date else None
@@ -62,8 +62,8 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25) or (active.get("generation")==22 and args.target!="baemin.settlement"):
-        raise SystemExit("Install Gen23 through Gen25 for ad/review read test.")
+    if active.get("generation") not in (22,23,24,25,26) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+        raise SystemExit("Install Gen26 for persistent-tab test.")
     name="KeunsonV3Test_"+str(os.getpid())
     desk=U.CreateDesktopW(name,None,None,0,0x01ff,None)
     if not desk:raise C.WinError(C.get_last_error())
@@ -98,15 +98,25 @@ def main():
             K.CloseHandle(pi.hThread)
             pi.hThread=None
             observed=0
+            offset=0
             while True:
                 observed=max(observed,browser_windows(desk))
                 result=K.WaitForSingleObject(pi.hProcess,250)
+                with log.open('rb') as reader:
+                    reader.seek(offset)
+                    chunk=reader.read()
+                    end=chunk.rfind(b'\n')
+                    if end>=0:
+                        print(chunk[:end+1].decode('utf-8',errors='replace'),end='',flush=True)
+                        offset+=end+1
                 if result==0:break
                 if result!=258:raise C.WinError(C.get_last_error())
             code=W.DWORD()
             if not K.GetExitCodeProcess(pi.hProcess,C.byref(code)):
                 raise C.WinError(C.get_last_error())
-        print(log.read_text(encoding="utf-8",errors="replace"),end="",flush=True)
+        with log.open("rb") as reader:
+            reader.seek(offset)
+            print(reader.read().decode("utf-8",errors="replace"),end="",flush=True)
         print(json.dumps({"code":"DESKTOP_TEST_FINISHED","child_exit":code.value,"chromium_windows_observed":observed,"date":day}),flush=True)
         return code.value
     finally:
