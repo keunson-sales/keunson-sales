@@ -1,0 +1,643 @@
+"""Independent read-only V3 pilot CLI."""
+import argparse, asyncio, json, os, sys
+from playwright.async_api import async_playwright
+from core import VERSION, BASE, ORIGINS, MODULES, PilotError, config, routes, log, Engine, guard, screen_evidence, origin, PageManager, PORTAL_NAMES, portal_links, portal_report, save_portal_report, parse_portal_choices, coupang_saved_data, manual_screen_state, settlement_day, capture_settlement, capture_order_list, settlement_progress, settlement_session, capture_confirmed_list, capture_confirmed_detail, collect_batch, upload_verified_batch, resume_batch_page, recovered_ready, auto_yesterday
+from adapters.baemin_ads import ads, find_money, parse_amounts
+from adapters.baemin_reviews import reviews
+from adapters.management import management
+
+async def inspect_all(engine,cfg):
+    # Links are displayed on a local about:blank page. Only the operator opens them.
+    from html import escape
+    landing=engine.ctx.pages[0] if engine.ctx.pages else await engine.ctx.new_page()
+    links=portal_links(cfg)
+    names={'baemin':'배달의민족 광고','coupang':'쿠팡이츠 리뷰','yogiyo':'요기요 리뷰'}
+    items=''.join(f'<li><a target="_blank" rel="noopener noreferrer" href="{escape(links[p],quote=True)}">{names[p]}</a></li>' for p in PORTAL_NAMES)
+    await landing.set_content('<meta charset="utf-8"><title>V3 연결 확인</title><h1>배달앱 수동 접속 확인</h1><p>링크를 직접 클릭하고 로그인 및 매장 화면을 확인하세요. 제한 안내가 나오면 재시도하지 마세요.</p><ul>'+items+'</ul><p>확인 후 PowerShell에서 결과를 입력하세요.</p>')
+    print('브라우저에서 배민/쿠팡/요기요 링크를 각각 직접 열어 확인하세요.',flush=True)
+    print('결과를 배민 쿠팡 요기요 순서로 입력: 1=정상 화면, 2=로그인 필요, 3=접근 제한, 4=기타 오류, 0=미확인',flush=True)
+    print('예: 1 1 2',flush=True)
+    choices=parse_portal_choices(await asyncio.to_thread(input))
+    urls=[p.url for p in engine.ctx.pages if not p.is_closed()]
+    result=portal_report(urls,choices)
+    save_portal_report(result)
+    log('MANUAL_PORTAL_CHECK', 'management',result)
+
+async def review_card_evidence(page):
+    # Read rendered review cards, not page headings or hidden application data.
+    # No clicks or requests are made by this DOM inspection.
+    return await page.evaluate(r"""() => {
+      const vis=e=>!!(e.getClientRects().length && getComputedStyle(e).visibility!=='hidden' && getComputedStyle(e).display!=='none');
+      const tx=e=>(e.innerText||'').trim();
+      const pattern=/리뷰\s*번호\s*[:：]?\s*([0-9]{10,30})(?![0-9])/g;
+      const ids=s=>Array.from(new Set(Array.from(s.matchAll(pattern),x=>x[1])));
+      const date=/20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}(?!\d)/;
+      const score=/(?:별점|평점|별)\s*[:：]?\s*([1-5])(?:\s*점|(?:\s*\/\s*5))?|([1-5])\s*점(?:\s*만점)?/;
+      const reply=/미답변|답변\s*등록|답변\s*작성|답변하기|답글\s*작성|답글\s*쓰기|답글쓰기|답글\s*달기|답글달기|답글\s*등록|댓글\s*작성|사장님\s*(?:답글|댓글|답변)|답변\s*완료|답글\s*수정|답변\s*수정/;
+      const scoreLabel=v=>{
+        const s=(v||'').trim();
+        const m=s.match(/^(?:별점|평점|별)\s*[:：]?\s*([1-5])(?:\.0)?(?:\s*점|\s*\/\s*5|\s*개)?$|^([1-5])(?:\.0)?\s*(?:\/\s*5|점\s*만점|개\s*별|out of 5 stars)$|^(?:star rating|rating)\s*[:：]?\s*([1-5])(?:\.0)?(?:\s*\/\s*5)?$/i);
+        return m?Number(m[1]||m[2]||m[3]):null;
+      };
+      const rgb=s=>{const m=(s||'').match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);return m?m.slice(1,4).map(Number):null};
+      const tone=s=>{
+        const c=rgb(s);
+        if(!c)return 'other';
+        const [r,g,b]=c;
+        if(r>=150&&g>=65&&r>b+65&&g>b+25)return 'warm';
+        if(Math.max(...c)-Math.min(...c)<30&&Math.min(...c)>=150)return 'gray';
+        return 'other';
+      };
+      function starEvidence(n){
+        const candidates=[], groups=[];
+        for(const parent of Array.from(n.querySelectorAll('*')).slice(0,1500)){
+          if(parent.children.length!==5||!vis(parent))continue;
+          const icons=Array.from(parent.children).map(c=>c.matches('svg')?c:c.querySelector('svg'));
+          if(icons.some(e=>!e||!vis(e)))continue;
+          const sig=icons.map(e=>Array.from(e.querySelectorAll('path,polygon')).map(x=>x.getAttribute('d')||x.getAttribute('points')||'').join('|'));
+          const box=icons.map(e=>e.getBoundingClientRect());
+          if(box.some(b=>b.width<5||b.width>40||b.height<5||b.height>40)||box.some(b=>Math.abs(b.y-box[0].y)>4)||!box.every((b,i)=>!i||b.x>box[i-1].x))continue;
+          const colors=icons.map(e=>{
+            const paints=Array.from(e.querySelectorAll('path,polygon')).map(x=>getComputedStyle(x).fill).filter(x=>x&&x!=='none'&&x!=='rgba(0, 0, 0, 0)');
+            return paints[0]||getComputedStyle(e).color;
+          });
+          const tones=colors.map(tone);
+          // Require semantic star evidence or the same five-point polygon
+          // shape. Repeated colored icons alone are not enough.
+          const semantic=[parent,...icons].some(e=>['aria-label','title','data-testid','class'].some(k=>/(?:star|rating|별점|평점)/i.test(e.getAttribute(k)||'')));
+          const polygon=icons.every(e=>Array.from(e.querySelectorAll('polygon')).some(x=>(x.getAttribute('points')||'').trim().split(/[\s,]+/).length===20));
+          const sameShape=!!sig[0]&&sig.every(x=>x===sig[0]);
+          const filled=tones.filter(x=>x==='warm').length;
+          const baeminGold=colors.some(c=>c==='rgb(255, 198, 0)');
+          const dateNearby=Array.from(n.querySelectorAll('*')).some(e=>e.children.length===0&&date.test(tx(e))&&vis(e)&&(()=>{const b=e.getBoundingClientRect();return Math.abs(b.y+ b.height/2-(box[0].y+box[0].height/2))<=10&&b.x>=box[4].right-3&&b.x-box[4].right<140;})());
+          const recognizable=semantic||polygon||(sameShape&&baeminGold&&dateNearby);
+          groups.push({icon_count:5,semantic_star:semantic,ten_vertex_polygon:polygon,same_shape:sameShape,tones,colors:colors.map(x=>/^rgba?\([\d.,\s]+\)$/.test(x)?x:'other')});
+          if(recognizable&&filled>=1&&tones.every((x,i)=>x===(i<filled?'warm':'gray')))candidates.push(filled);
+        }
+        return {scores:Array.from(new Set(candidates)),groups:groups.slice(0,5)};
+      }
+      const cards=new Map();
+      const leaves=Array.from(document.querySelectorAll('body *')).filter(e=>/리뷰\s*번호/.test(e.textContent||'')&&!Array.from(e.children).some(c=>/리뷰\s*번호/.test(c.textContent||''))&&vis(e));
+      for(const leaf of leaves.slice(0,300)){
+        let n=leaf,best=null;
+        for(let i=0;n&&i<12&&n!==document.body;i++,n=n.parentElement){
+          if(!vis(n))continue;
+          const t=tx(n),keys=ids(t);
+          if(keys.length>1||t.length>20000)break;
+          if(keys.length!==1||!date.test(t))continue;
+          const d=t.match(date)?.[0]||null;
+          const labelScores=[];
+          for(const el of [n,...Array.from(n.querySelectorAll('[aria-label],[title],[alt],[role=meter],[role=slider],[data-rating]')).slice(0,250)]){
+            if(!vis(el))continue;
+            for(const v of [el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('alt')]){
+              const r=scoreLabel(v);
+              if(r!==null)labelScores.push(r);
+            }
+            if(/^(?:meter|slider)$/.test(el.getAttribute('role')||'')&&el.getAttribute('aria-valuemax')==='5'&&/^[1-5]$/.test(el.getAttribute('aria-valuenow')||''))labelScores.push(Number(el.getAttribute('aria-valuenow')));
+          }
+          const stars=starEvidence(n);
+          const unique=Array.from(new Set([...labelScores,...stars.scores]));
+          const rating=unique.length===1?unique[0]:null;
+          const rating_source=rating===null?null:labelScores.includes(rating)?'SEMANTIC_LABEL':'STAR_GROUP';
+          const replyMarker=reply.test(t)||/사장님\s*댓글\s*등록하기/.test(t);
+          const row={review_id:keys[0],created_at_text:d,rating,rating_source,star_groups:stars.groups,reply_marker:replyMarker,unanswered:Array.from(n.querySelectorAll('button,[role=button]')).some(e=>vis(e)&&/^사장님\s*댓글\s*등록하기$/.test(tx(e))),raw_card_text:t};
+          if(!best||(!best.rating&&rating)||(Boolean(best.rating)===Boolean(rating)&&((!best.reply_marker&&replyMarker)||(!best.star_groups.length&&stars.groups.length))))best=row;
+          if(rating&&replyMarker)break;
+        }
+        if(best){
+          const prior=cards.get(best.review_id);
+          if(!prior||(!prior.rating&&best.rating)||(Boolean(prior.rating)===Boolean(best.rating)&&((!prior.reply_marker&&best.reply_marker)||(!prior.star_groups.length&&best.star_groups.length))))cards.set(best.review_id,best);
+        }
+      }
+      const body=tx(document.body),labels=['사장님 댓글 등록하기','사장님 댓글 수정하기','미답변','미답변 리뷰','답변하지 않은 리뷰','답변하기','답변 작성','답변 등록','답글 작성','답글 쓰기','답글쓰기','답글 달기','답글달기','답글 등록','댓글 작성','답글 수정','답변 수정','전체 리뷰','최신순','다음','더보기'];
+      const controls={};
+      for(const e of Array.from(document.querySelectorAll('button,a,[role=button],[role=tab],label')).filter(vis)){
+        const name=(tx(e)||e.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim();
+        for(const label of labels)if(name===label||new RegExp('^'+label+'\\s*\\(?[0-9,]+\\)?$').test(name))controls[label]=(controls[label]||0)+1;
+      }
+      return {cards:Array.from(cards.values()).slice(0,200),ordered_ids:ids(body),review_ids_visible:ids(body).length,review_number_labels:(body.match(/리뷰\s*번호/g)||[]).length,dated_text_count:(body.match(/20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}(?!\d)/g)||[]).length,visible_controls:controls,explicit_empty:/리뷰가\s*없습니다|등록된\s*리뷰가\s*없습니다|작성된\s*리뷰가\s*없습니다/.test(body)};
+    }""")
+
+
+REVIEW_DIALOG_SELECTOR='[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]:visible, [aria-modal=true]:visible'
+
+
+async def review_dialog_info(page):
+    import re
+    dialogs=page.locator(REVIEW_DIALOG_SELECTOR)
+    summary=[]
+    for i in range(min(await dialogs.count(),5)):
+        d=dialogs.nth(i)
+        # Report only the presence of known UI words; do not log review text.
+        text=await d.inner_text(timeout=5000)
+        compact=re.sub(r'\s+','',text)
+        labels=[x for x in ('공지','안내','알림','리뷰관리','리뷰번호','리뷰상세','새로운기능','이용방법','로그인','인증','접근제한','동의','약관','답글','답변','등록','삭제','수정','저장','신고') if x in compact]
+        buttons={}
+        for label in ('닫기','팝업 닫기','창 닫기','Close','X','×','나중에','취소','확인','동의','등록','저장','삭제','오늘 하루 보지 않기'):
+            n=await d.get_by_role('button',name=label,exact=True).filter(visible=True).count()
+            if n:buttons[label]=n
+        editor=await d.locator('textarea:visible,input:visible,[contenteditable=true]:visible').count()
+        summary.append({'index':i,'labels':labels,'buttons':buttons,'editable_controls':editor})
+    return summary
+
+
+async def dismiss_review_notice(page,checked):
+    # Use only normal non-committing UI actions. Never remove a DOM overlay,
+    # force a click, accept a consent, submit a form or bypass access controls.
+    import re
+    dialogs=page.locator(REVIEW_DIALOG_SELECTOR)
+    count=await dialogs.count()
+    if not count:return None
+    # Nested dialogs may match several selectors. Select the unique innermost
+    # visible dialog, rather than choosing a button from an unrelated window.
+    inner=[]
+    for i in range(min(count,10)):
+        d=dialogs.nth(i)
+        if not await d.locator(REVIEW_DIALOG_SELECTOR).count():inner.append(d)
+    if count>10 or len(inner)!=1:return None
+    dialog=inner[0]
+    body=await dialog.inner_text(timeout=5000)
+    if re.search(r'로그인\s*(?:이|을|해|하|필요|만료)|(?:본인|추가|보안|휴대폰|문자)\s*인증|인증번호|비밀번호|접근\s*제한|이용\s*제한|비정상\s*동작|(?:필수|서비스|개인정보)\s*(?:약관|동의)|약관\s*동의|동의\s*(?:필요|해주세요|해야)',body):return None
+    editors=dialog.locator('textarea:visible,[contenteditable=true]:visible,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]):visible')
+    for i in range(min(await editors.count(),20)):
+        value=await editors.nth(i).evaluate("(e)=>String(e.value??e.innerText??'').trim()")
+        if value:return None
+    # A normal Close or Cancel is safe even in a review-detail or empty
+    # editor popup; do not confirm an action or change a preference.
+    for label in ('닫기','팝업 닫기','창 닫기','모달 닫기','Close','close','나중에','취소','X','×','✕'):
+        close=dialog.get_by_role('button',name=label,exact=True).filter(visible=True)
+        n=await close.count()
+        if n==0:
+            close=dialog.get_by_text(label,exact=True).filter(visible=True)
+            n=await close.count()
+        if n!=1:continue
+        await checked()
+        try:await close.click(timeout=3000)
+        except Exception as e:
+            if type(e).__name__=='TimeoutError':continue
+            raise
+        return 'CLOSE_CONTROL'
+    # Escape is a standard non-submitting UI action. Use it once for a
+    # normal dialog with no unsaved data; verify the result in the caller.
+    await checked()
+    await page.keyboard.press('Escape')
+    return 'ESCAPE'
+
+
+def review_checkpoint(shop):
+    import sqlite3
+    with sqlite3.connect(BASE/'v3-review-stage.sqlite',timeout=3) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS checkpoint(shop TEXT PRIMARY KEY, ids TEXT NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS review_stage(shop TEXT NOT NULL, review_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(shop,review_id))')
+        r=db.execute('SELECT ids FROM checkpoint WHERE shop=?',(str(shop),)).fetchone()
+        return json.loads(r[0]) if r else []
+
+
+def review_prefix(data,known):
+    ordered=list(dict.fromkeys(data['ordered_ids']))
+    keys=set(known)
+    for i,k in enumerate(ordered):
+        if k in keys:return ordered[:i],True
+    return ordered,False
+
+
+def stage_review_increment(shop,rows,known,anchor_found,bootstrap):
+    # Local pilot checkpoint and new cards are committed together. Production
+    # must advance its checkpoint only after the authenticated DB verifies writes.
+    import sqlite3
+    if not bootstrap and not anchor_found:raise PilotError('REVIEW_PREVIOUS_ID_NOT_FOUND')
+    if any(r.get('rating') not in (1,2,3,4,5) or not r.get('created_at_text') for r in rows):
+        raise PilotError('REVIEW_CARD_FIELDS_UNVERIFIED')
+    ids=list(dict.fromkeys([r['review_id'] for r in rows]+list(known)))[:100]
+    with sqlite3.connect(BASE/'v3-review-stage.sqlite',timeout=3) as db:
+        for r in rows:
+            db.execute('INSERT INTO review_stage(shop,review_id,payload) VALUES(?,?,?) ON CONFLICT(shop,review_id) DO UPDATE SET payload=excluded.payload',(str(shop),r['review_id'],json.dumps(r,ensure_ascii=False)))
+        if ids:db.execute('INSERT INTO checkpoint(shop,ids) VALUES(?,?) ON CONFLICT(shop) DO UPDATE SET ids=excluded.ids',(str(shop),json.dumps(ids)))
+    return len(ids)
+
+
+async def review_increment(page,initial,known,checked):
+    # A first local test seeds a baseline only; no six-month bulk import.
+    # Further tests scroll only while no preceding verified ID has appeared.
+    import re
+    data=initial
+    gathered={}
+    ordered=[]
+    anchor=False
+    scrolls=0
+    for step in range(21):
+        await checked()
+        prefix,anchor=review_prefix(data,known)
+        if ordered and not set(ordered).intersection(data['ordered_ids']):
+            raise PilotError('REVIEW_SCROLL_CONTINUITY_UNVERIFIED',{'scrolls':scrolls})
+        byid={r['review_id']:r for r in data['cards']}
+        for k in prefix:
+            if k not in ordered:ordered.append(k)
+            r=byid.get(k)
+            if r and r.get('rating') in (1,2,3,4,5):gathered[k]=r
+        if any(k not in gathered for k in ordered):
+            raise PilotError('REVIEW_CARD_FIELDS_UNVERIFIED',{'identified_cards':len(ordered),'rated_cards':len(gathered),'scrolls':scrolls})
+        if anchor or not known:
+            return [gathered[k] for k in ordered],anchor,scrolls
+        if step==20 or not data['ordered_ids']:break
+        last=data['ordered_ids'][-1]
+        loc=page.get_by_text(re.compile(r'^\s*리뷰\s*번호\s*[:：]?\s*'+re.escape(last)+r'\s*$')).filter(visible=True)
+        if await loc.count()!=1:raise PilotError('REVIEW_SCROLL_TARGET_UNVERIFIED',{'scrolls':scrolls})
+        await loc.scroll_into_view_if_needed(timeout=5000)
+        box=await loc.bounding_box()
+        if not box:raise PilotError('REVIEW_SCROLL_TARGET_UNVERIFIED')
+        await page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+        await page.mouse.wheel(0,650)
+        scrolls+=1
+        before=set(data['ordered_ids'])
+        changed=False
+        for _ in range(10):
+            await asyncio.sleep(0.5)
+            await checked()
+            candidate=await review_card_evidence(page)
+            if set(candidate['ordered_ids'])-before:
+                data=candidate
+                # Wait for the newly rendered cards' rating fields.
+                wanted,_=review_prefix(data,known)
+                good={r['review_id'] for r in data['cards'] if r.get('rating') in (1,2,3,4,5)}
+                if set(wanted)<=good:
+                    changed=True
+                    break
+        if not changed:break
+    raise PilotError('REVIEW_PREVIOUS_ID_NOT_FOUND',{'scrolls':scrolls,'new_ids_seen':len(ordered),'checkpoint_advanced':False})
+
+
+async def scan_baemin(engine,cfg,urls,target):
+    import re
+    from urllib.parse import urlsplit
+    targets=('baemin.ads','baemin.reviews') if target in ('baemin.scan','baemin.watch') else (target,)
+    restricted=False
+    def observe(response):
+        nonlocal restricted
+        if origin(response.url)==ORIGINS['baemin'] and response.status in (403,429):restricted=True
+    # A bounded two-cycle pilot uses a full ten-minute cadence.
+    # Keep tabs and the authenticated context alive between cycles.
+    # No database writes, replies, bid changes or automatic retry.
+    import time
+    interval=600
+    cycles=2 if target=='baemin.watch' else 1
+    for cycle in range(1,cycles+1):
+        started=time.monotonic()
+        results=[]
+        for module in targets:
+            if restricted:raise PilotError('PORTAL_RESTRICTED')
+            page=engine.pages.get(module)
+            if page is not None and not page.is_closed():
+                if origin(page.url)!=ORIGINS['baemin'] or urlsplit(page.url).path.rstrip('/')!=urlsplit(urls[module]).path.rstrip('/'):
+                    raise PilotError('WRONG_SCREEN',{'module':module})
+                await guard(page,ORIGINS['baemin'])
+                if restricted:raise PilotError('PORTAL_RESTRICTED')
+                log('BAEMIN_TAB_REFRESH',module,{'cycle':cycle,'db_write':False})
+                response=await page.reload(wait_until='domcontentloaded',timeout=25000)
+                engine.responses[module]=response.status if response else None
+            else:
+                log('BAEMIN_SCREEN_OPENING',module,{'cycle':cycle,'db_write':False})
+                page=await engine.page(module,urls[module])
+                page.on('response',observe)
+            deadline=asyncio.get_running_loop().time()+35
+            review_data=None
+            known_reviews=review_checkpoint(cfg['baemin']['shop_id']) if module=='baemin.reviews' else []
+            stable_ids=None
+            dialog_since=None
+            notice_dismissed=0
+            while True:
+                if restricted:raise PilotError('PORTAL_RESTRICTED')
+                body=await guard(page,ORIGINS['baemin'],engine.responses.get(module))
+                # Read-only inspection: the exact configured shop/campaign route
+                # is independent evidence even when the store name is not rendered.
+                from core import screen_state
+                expected_path=urlsplit(urls[module]).path.rstrip('/')
+                path_ok=(origin(page.url)==ORIGINS['baemin'] and urlsplit(page.url).path.rstrip('/')==expected_path)
+                shop_prefix='/shops/'+str(cfg['baemin']['shop_id'])+'/'
+                route_ok=path_ok and expected_path.startswith(shop_prefix)
+                dialogs=await page.locator('[role=dialog]:visible, [role=alertdialog]:visible, dialog[open]:visible, [aria-modal=true]:visible').count()
+                store_name_visible=''.join(cfg['baemin']['store_name'].split()) in ''.join(body.split())
+                state=screen_state(module,body,[True]*min(dialogs,100),path_ok,route_ok)
+                state['store_visible']=store_name_visible
+                state['shop_route_verified']=route_ok
+                if module=='baemin.reviews' and route_ok and dialogs:
+                    now=asyncio.get_running_loop().time()
+                    if dialog_since is None:dialog_since=now
+                    # A transient portal dialog can disappear after rendering.
+                    if now-dialog_since<3:
+                        await asyncio.sleep(0.5)
+                        continue
+                    details=await review_dialog_info(page)
+                    log('REVIEW_DIALOG_DETECTED',module,{'dialog_count':dialogs,'dialogs':details,'db_write':False})
+                    async def check_notice():
+                        if restricted:raise PilotError('PORTAL_RESTRICTED')
+                        await guard(page,ORIGINS['baemin'],engine.responses.get(module))
+                    method=await dismiss_review_notice(page,check_notice) if notice_dismissed<4 and now<deadline else None
+                    if method:
+                        notice_dismissed+=1
+                        await asyncio.sleep(0.8)
+                        remaining=await page.locator(REVIEW_DIALOG_SELECTOR).count()
+                        log('REVIEW_DIALOG_CLOSE_ATTEMPT',module,{'method':method,'attempt':notice_dismissed,'remaining':remaining,'db_write':False})
+                        if remaining==0:
+                            log('REVIEW_NOTICE_DISMISSED',module,{'db_write':False})
+                        dialog_since=None
+                        continue
+                    # Keep the screenshot on this PC for the owner to inspect.
+                    # Do not transmit the screenshot or raw modal text.
+                    screenshot=BASE/'v3-review-dialog-latest.png'
+                    saved=False
+                    try:
+                        await page.screenshot(path=str(screenshot),timeout=5000)
+                        saved=True
+                    except Exception:
+                        pass
+                    raise PilotError('REVIEW_DIALOG_NEEDS_INSPECTION',{'dialogs':details,'local_screenshot_saved':saved,'db_write':False})
+                dialog_since=None
+                if module=='baemin.reviews' and route_ok and not dialogs:
+                    review_data=await review_card_evidence(page)
+                    keys=tuple(sorted(r['review_id'] for r in review_data['cards']))
+                    # Require at least one dated, identified card (or an
+                    # explicit empty notice), stable across two observations.
+                    prefix,matched=review_prefix(review_data,known_reviews)
+                    rated_ids={r['review_id'] for r in review_data['cards'] if r['rating'] is not None}
+                    ready=(bool(review_data['ordered_ids']) and set(prefix)<=rated_ids) or (review_data['explicit_empty'] and not review_data['review_ids_visible'] and store_name_visible and not known_reviews)
+                    keys=tuple(review_data['ordered_ids'])
+                    if ready and stable_ids==keys:break
+                    stable_ids=keys if ready else None
+                    if asyncio.get_running_loop().time()>=deadline:
+                        # Save evidence locally; never report a heading as data.
+                        break
+                elif module!='baemin.reviews' and state['state']=='READ_LABELS_PRESENT':
+                    break
+                if state['state'] in ('WRONG_SCREEN','DIALOG_REVIEW_REQUIRED') or asyncio.get_running_loop().time()>=deadline:
+                    raise PilotError(state['state'],{'module':module,'path_matches':state['path_matches'],'store_visible':state['store_visible'],'shop_route_verified':state.get('shop_route_verified',False),'labels':{k:v for k,v in screen_evidence(body).items() if k in ('campaign_heading','ad_cost_label','cpc_label','budget_label','spend_label','review_marker')}})
+                await asyncio.sleep(0.5)
+            if restricted:raise PilotError('PORTAL_RESTRICTED')
+            evidence=screen_evidence(body)
+            result={'screen_state':state['state'],'store_verified':state['store_visible'],'shop_route_verified':state['shop_route_verified'],'identity_basis':'STORE_NAME_AND_ROUTE' if state['store_visible'] else 'CONFIGURED_SHOP_ROUTE_READ_ONLY','path_verified':state['path_matches'],'db_write':False,'reply_sent':False,'coverage_verified':False}
+            # Preserve a bounded, local-only page snapshot for adapter development.
+            # Do not output customer content or HTML, URLs, cookies or credentials.
+            import hashlib
+            import tempfile
+            snapshot={'module':module,'captured_at':__import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat(),'text':body[:200000]}
+            if review_data is not None:snapshot['review_cards']=review_data['cards']
+            dst=BASE/('v3-'+module.replace('.','-')+'-latest-local.json')
+            with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=BASE,delete=False) as tmp:
+                json.dump(snapshot,tmp,ensure_ascii=False)
+                name=tmp.name
+            os.replace(name,dst)
+            if module=='baemin.ads':
+                result['amounts']=parse_amounts(body)
+                result['campaign_heading']=evidence['campaign_heading']
+                result['today_label_present']='오늘' in body
+                result['month_label_present']='이번 달' in body or '이번달' in body
+                # Report only allowlisted advertising labels and nearby numeric
+                # values. No free-form screen text or customer data in the log.
+                lines=[x.strip() for x in body.splitlines() if x.strip()]
+                allowed=('광고비','사용금액','예산','클릭당 희망 광고금액','입찰가','광고 매출','광고매출','광고 주문','광고주문','노출수','클릭수','광고 사용금액','이번 달','이번달','오늘','누적','부가세')
+                fields=[]
+                for i,line in enumerate(lines):
+                    label=next((x for x in allowed if re.sub(r'\s+','',line)==re.sub(r'\s+','',x)),None)
+                    if label is None:continue
+                    values=[]
+                    for value in lines[i+1:i+4]:
+                        if re.fullmatch(r'[\d,]+(?:\.\d+)?\s*(?:원|회|건|명|%)?(?:\s*\((?:VAT|부가세)\s*(?:포함|별도)\))?',value,re.I):
+                            values.append(value)
+                        else:break
+                    if values:fields.append({'label':label,'values':values})
+                    if len(fields)>=30:break
+                result['visible_ad_fields']=fields
+            else:
+                if review_data is None:raise PilotError('REVIEW_LAYOUT_UNVERIFIED')
+                cards=review_data['cards']
+                dated=len(cards)
+                rated=sum(r['rating'] is not None for r in cards)
+                replies=sum(r['reply_marker'] for r in cards)
+                result.update({'review_number_labels':review_data['review_number_labels'],'review_ids_visible':review_data['review_ids_visible'],'dated_cards':dated,'rated_cards':rated,'reply_marker_cards':replies,'date_text_count':review_data['dated_text_count'],'visible_controls':review_data['visible_controls'],'explicit_empty':review_data['explicit_empty'],'local_snapshot':True})
+                result['rating_sources']={source:sum(r['rating_source']==source for r in cards) for source in ('SEMANTIC_LABEL','STAR_GROUP')}
+                result['star_group_examples']=[g for r in cards for g in r['star_groups']][:8]
+                prefix,matched=review_prefix(review_data,known_reviews)
+                rated_ids={r['review_id'] for r in cards if r['rating'] is not None}
+                complete=bool(review_data['ordered_ids']) and set(prefix)<=rated_ids
+                if not complete and not (review_data['explicit_empty'] and not review_data['review_ids_visible'] and state['store_visible']):
+                    # The previous viewport screenshot only showed the review
+                    # summary above the cards. Capture the first actual card,
+                    # plus the entire rendered page, locally for inspection.
+                    result['local_screenshot_saved']=False
+                    result['local_full_page_saved']=False
+                    result['local_star_strip_saved']=False
+                    try:
+                        handle=await page.evaluate_handle(r"""() => {
+                          const vis=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+                          const ids=s=>new Set(Array.from((s||'').matchAll(/리뷰\s*번호\s*[:：]?\s*([0-9]{10,30})(?![0-9])/g),m=>m[1]));
+                          const leaves=Array.from(document.querySelectorAll('body *')).filter(e=>/리뷰\s*번호/.test(e.textContent||'')&&!Array.from(e.children).some(c=>/리뷰\s*번호/.test(c.textContent||''))&&vis(e));
+                          for(const leaf of leaves.slice(0,20)){
+                            let n=leaf;
+                            for(let i=0;n&&i<12&&n!==document.body;i++,n=n.parentElement){
+                              const keys=ids(n.innerText);
+                              if(keys.size>1)break;
+                              if(keys.size!==1||!/20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}/.test(n.innerText))continue;
+                              for(const g of Array.from(n.querySelectorAll('*')).slice(0,1500)){
+                                if(g.children.length!==5||!vis(g))continue;
+                                const icons=Array.from(g.children).map(c=>c.matches('svg')?c:c.querySelector('svg'));
+                                if(icons.some(e=>!e||!vis(e)))continue;
+                                const rects=icons.map(e=>e.getBoundingClientRect());
+                                if(rects.some(b=>b.width<5||b.width>40||b.height<5||b.height>40)||rects.some(b=>Math.abs(b.y-rects[0].y)>4)||!rects.every((b,j)=>!j||b.x>rects[j-1].x))continue;
+                                const signatures=icons.map(e=>Array.from(e.querySelectorAll('path,polygon')).map(x=>x.getAttribute('d')||x.getAttribute('points')||'').join('|'));
+                                if(signatures[0]&&signatures.every(x=>x===signatures[0]))return g;
+                              }
+                            }
+                          }
+                          return null;
+                        }""")
+                        group=handle.as_element()
+                        if group:
+                            await group.scroll_into_view_if_needed(timeout=5000)
+                            await group.screenshot(path=str(BASE/'v3-review-stars-only.png'),timeout=5000)
+                            result['local_star_strip_saved']=True
+                            await page.screenshot(path=str(BASE/'v3-review-rating-latest.png'),timeout=5000)
+                            result['local_screenshot_saved']=True
+                        await handle.dispose()
+                    except Exception:
+                        pass
+                    try:
+                        await page.screenshot(path=str(BASE/'v3-review-full-page.png'),full_page=True,timeout=10000)
+                        result['local_full_page_saved']=True
+                    except Exception:
+                        pass
+                    log('REVIEW_DATA_PARTIAL' if dated else 'REVIEW_DATA_NOT_FOUND',module,result)
+                    raise PilotError('REVIEW_CARD_FIELDS_UNVERIFIED',{'identified_cards':dated,'rated_cards':rated,'db_write':False})
+                async def check_review_scroll():
+                    if restricted:raise PilotError('PORTAL_RESTRICTED')
+                    await guard(page,ORIGINS['baemin'],engine.responses.get(module))
+                    if origin(page.url)!=ORIGINS['baemin'] or urlsplit(page.url).path.rstrip('/')!=urlsplit(urls[module]).path.rstrip('/'):
+                        raise PilotError('WRONG_SCREEN')
+                    if await page.locator(REVIEW_DIALOG_SELECTOR).count():raise PilotError('REVIEW_DIALOG_NEEDS_INSPECTION')
+                await check_review_scroll()
+                new_rows,anchor_found,scroll_count=await review_increment(page,review_data,known_reviews,check_review_scroll)
+                await check_review_scroll()
+                checkpoint_count=stage_review_increment(cfg['baemin']['shop_id'],new_rows,known_reviews,anchor_found,not known_reviews)
+                result.update({'new_cards':len(new_rows),'previous_id_found':anchor_found,'initial_local_baseline':not known_reviews,'scroll_count':scroll_count,'checkpoint_count':checkpoint_count,'checkpoint_scope':'LOCAL_TEST_ONLY','unanswered_new_cards':sum(r.get('unanswered',False) for r in new_rows)})
+                log('REVIEW_LOCAL_CARD_READ',module,result)
+            if restricted:raise PilotError('PORTAL_RESTRICTED')
+            result['open_tabs']=len(engine.ctx.pages)
+            result['cycle']=cycle
+            log('BAEMIN_SCREEN_READ',module,result)
+            results.append(module)
+            # Keep the last live tab open until Engine.close() in the outer finally.
+        log('BAEMIN_CYCLE_COMPLETE',target,{'cycle':cycle,'modules':results,'open_tabs':len(engine.ctx.pages),'elapsed_seconds':round(time.monotonic()-started,2),'db_write':False,'reply_sent':False})
+        if cycle<cycles:
+            # Keep the authenticated browser and its tabs intact while idle.
+            deadline=started+interval
+            log('BAEMIN_TABS_IDLE',target,{'next_cycle':cycle+1,'interval_seconds':interval,'open_tabs':len(engine.ctx.pages),'db_write':False})
+            while time.monotonic()<deadline:
+                if restricted:raise PilotError('PORTAL_RESTRICTED')
+                await asyncio.sleep(min(2,max(0,deadline-time.monotonic())))
+    log('BAEMIN_READ_TEST_COMPLETE',target,{'modules':results,'cycles':cycles,'db_write':False,'reply_sent':False})
+
+
+async def run(args):
+    cfg=config();urls=routes(cfg);BASE.mkdir(parents=True,exist_ok=True)
+    profile=BASE/'profiles'/args.mode
+    if args.command=='auto' and (args.target not in ('baemin.settlement','baemin.ads','baemin.reviews','baemin.scan','baemin.watch') or args.mode!='chromium'):raise PilotError('AUTO_TARGET_UNSUPPORTED')
+    if args.command=='login' and args.mode=='shell':raise PilotError('LOGIN_REQUIRES_FULL_BROWSER')
+    if args.target!='management' and args.command=='probe':
+        raise PilotError('PORTAL_AUTOMATION_REVIEW_REQUIRED', {'prior_headless_result':'PORTAL_RESTRICTED','db_write':False})
+    if args.target!='management' and args.command=='login':
+        raise PilotError('USE_MANUAL_INSPECT', {'db_write':False})
+    if args.command=='inspect' and (args.target not in ('management','baemin.ads','baemin.reviews','yogiyo.reviews','baemin.settlement') or args.mode!='chromium'):
+        raise PilotError('INSPECT_MANUAL_ONLY')
+    # Prevent two local pilot processes from opening the same persistent profile.
+    lock=BASE/'pilot.lock'
+    try: fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY);os.write(fd,str(os.getpid()).encode());os.close(fd)
+    except FileExistsError: raise PilotError('PILOT_LOCKED') from None
+    try:
+        async with async_playwright() as pw:
+            engine=Engine(pw,profile,args.mode,args.command in ('login','inspect','auto'))
+            try:
+                await engine.start()
+                if args.command=='auto':
+                    if args.target!='baemin.settlement':
+                        await scan_baemin(engine,cfg,urls,args.target);return
+                    day=settlement_day(args.date)
+                    result=await auto_yesterday(engine,cfg,day,args.single_store_confirmed)
+                    log(result['code'],args.target,result)
+                    if result['code']!='DB_VERIFIED':raise PilotError(result['code'])
+                    return
+                if args.command=='inspect' and args.target=='management':
+                    await inspect_all(engine,cfg);return
+                if args.command=='inspect' and args.target=='baemin.settlement':
+                    day=settlement_day(args.date)
+                    print('V3 전용 브라우저에서 직접 주문내역을 열고 '+day+' 권선점 주문 상세를 선택하세요.',flush=True)
+                    print(urls[args.target],flush=True)
+                    print('가게 필터에서 권선점만 선택했거나 등록된 음식배달 가게가 권선점 하나임을 확인한 뒤 c 입력.',flush=True)
+                    print('c: 매장 확인 / l: 주문 목록 / Enter: 열린 상세 1건 저장 / s: 진행 현황 / q: 종료.',flush=True)
+                    print('a: 첫 페이지부터 전체 수집 / r: 누락된 현재 페이지 보완 / u: 전체 검증 후 경영관리 저장',flush=True)
+                    print('u 39: 재시작 후 이미 검증된 39건을 경영관리에 저장 (배민 접속 불필요)',flush=True)
+                    session=None;ready=None
+                    while True:
+                        choice=(await asyncio.to_thread(input)).strip().lower()
+                        if choice=='q':return
+                        if choice=='s':
+                            log('LOCAL_PROGRESS',args.target,settlement_progress(cfg['baemin']['shop_id'],day));continue
+                        if choice=='u' or choice.startswith('u '):
+                            try:
+                                if choice.startswith('u '):
+                                    count_text=choice[2:].strip()
+                                    if not count_text.isdecimal():raise PilotError('EXPECTED_COUNT_REQUIRED')
+                                    ready=recovered_ready(cfg['baemin']['shop_id'],day,int(count_text))
+                                    log(ready['state'],args.target,ready)
+                                result=await upload_verified_batch(engine,cfg,day,ready)
+                                log(result['code'],args.target,result)
+                            except PilotError as e:
+                                log(str(e),args.target,e.details)
+                            except Exception as e:
+                                log('MANAGEMENT_UPLOAD_ERROR',args.target,{'type':type(e).__name__})
+                            continue
+                        if choice not in ('','l','c','a','r'):continue
+                        tabs=[tab for tab in engine.ctx.pages if not tab.is_closed() and origin(tab.url)==ORIGINS['baemin']]
+                        if len(tabs)!=1:
+                            log('MANUAL_TAB_NOT_UNIQUE',args.target,{'matching_tabs':len(tabs)});continue
+                        try:
+                            if choice=='r':
+                                ready=None
+                                ready=await asyncio.wait_for(resume_batch_page(tabs[0],cfg,day,session),timeout=60)
+                                log(ready['state'],args.target,ready);continue
+                            if choice=='a':
+                                ready=None
+                                ready=await asyncio.wait_for(collect_batch(tabs[0],cfg,day,session),timeout=300)
+                                log(ready['state'],args.target,ready);continue
+                            if choice=='c':
+                                ready=None
+                                session=await asyncio.wait_for(settlement_session(tabs[0],cfg),timeout=20)
+                                log('STORE_SESSION_CONFIRMED',args.target,{'basis':'OPERATOR_CONFIRMED_FILTER','db_write':False});continue
+                            reader=capture_confirmed_list if choice=='l' else capture_confirmed_detail
+                            result=await asyncio.wait_for(reader(tabs[0],cfg,day,session),timeout=20)
+                        except asyncio.TimeoutError:
+                            log('SETTLEMENT_READ_TIMEOUT',args.target,{'coverage_verified':False});continue
+                        except PilotError as e:
+                            if str(e) in ('PORTAL_RESTRICTED','PORTAL_REVIEW_REQUIRED','LOGIN_REQUIRED','ORIGIN_OR_AUTH_REQUIRED'):raise
+                            log(str(e),args.target,e.details);continue
+                        log(result['state'],args.target,result)
+                        log('LOCAL_PROGRESS',args.target,settlement_progress(cfg['baemin']['shop_id'],day))
+                    return
+                if args.command=='inspect':
+                    # Do not navigate or reload the portal programmatically. The owner chooses
+                    # whether to open the normal site manually for one diagnostic read.
+                    p=engine.ctx.pages[0] if engine.ctx.pages else await engine.ctx.new_page()
+                    print('전용 브라우저에서 아래 주소를 직접 열고 화면을 확인한 뒤 Enter. 자동 접속/새로고침/클릭은 하지 않습니다.',flush=True)
+                    print(urls[args.target],flush=True)
+                    await asyncio.to_thread(input)
+                    platform=args.target.split('.')[0]
+                    candidates=[tab for tab in engine.ctx.pages if not tab.is_closed() and origin(tab.url)==ORIGINS[platform]]
+                    if len(candidates)!=1: raise PilotError('MANUAL_TAB_NOT_UNIQUE',{'matching_tabs':len(candidates)})
+                    p=candidates[0]
+                    text=await guard(p,ORIGINS[platform])
+                    result=screen_evidence(text)
+                    result['screen_state']=await manual_screen_state(p,args.target,urls[args.target],cfg['baemin']['store_name'])
+                    from urllib.parse import urlsplit
+                    result.update({'target_path_matches':urlsplit(p.url).path.rstrip('/')==urlsplit(urls[args.target]).path.rstrip('/'), 'store_name_visible': ''.join(cfg['baemin']['store_name'].split()) in ''.join(text.split()), 'db_write':False, 'manual_inspection':True, 'headless_verified':False})
+                    if args.target=='baemin.ads' and result['target_path_matches'] and result['campaign_heading'] and result['screen_state']['state']=='READ_LABELS_PRESENT':
+                        result['amounts']=parse_amounts(text)
+                        result['identity_verified']=result['store_name_visible']
+                    log('MANUAL_SCREEN_DIAGNOSTIC',args.target,result);return
+                if args.command=='login':
+                    await engine.page(args.target,urls[args.target]);print('전용 브라우저에서 직접 로그인하세요. 비밀번호나 쿠키를 채팅에 보내지 마세요. 완료 후 이 창에서 Enter.',flush=True)
+                    await asyncio.to_thread(input)
+                    await guard(engine.pages[args.target],ORIGINS['management' if args.target=='management' else 'baemin'])
+                    log('LOGIN_WINDOW_CLOSED',args.target,{'verified_session':False});return
+                if args.command=='probe' and args.target=='management':
+                    manager=PageManager(engine)
+                    try:
+                        async with manager.task('management', urls['management']) as p:
+                            await p.wait_for_load_state('load',timeout=20000)
+                            result=await management(p)
+                            try:
+                                result['coupang_saved_data']=await coupang_saved_data(p)
+                            except Exception as e:
+                                result['coupang_saved_data']={'code':'READ_ERROR','type':type(e).__name__,'db_write':False,'portal_requests':0}
+                        async with manager.task('management', urls['management']) as reused:
+                            result['page_reused']=reused is p
+                        result['page_manager']=manager.status()
+                        log('READ_VERIFIED' if all(v.startswith('READ_OK') for v in result['tables'].values()) else 'PILOT_READ_PARTIAL',args.target,result)
+                    finally:
+                        await manager.close()
+                    return
+                if args.command=='probe':
+                    p=await engine.page(args.target,urls[args.target]);await p.wait_for_load_state('load',timeout=20000)
+                    result=await (management(p) if args.target=='management' else ads(p,cfg) if args.target=='baemin.ads' else reviews(p,cfg))
+                    code='READ_VERIFIED' if args.target=='management' and all(v.startswith('READ_OK') for v in result['tables'].values()) else 'PILOT_READ_PARTIAL' if not result.get('complete') else 'PILOT_READ_MATCHED'
+                    log(code,args.target,result)
+            finally: await engine.close()
+    finally: lock.unlink(missing_ok=True)
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('command',choices=['login','probe','status','inspect','auto']);p.add_argument('target',nargs='?',choices=['management','baemin.ads','baemin.reviews','yogiyo.reviews','baemin.settlement','baemin.scan','baemin.watch'],default='management');p.add_argument('--mode',choices=['chromium','shell'],default='chromium');p.add_argument('--allow-portal-read',action='store_true');p.add_argument('--date');p.add_argument('--single-store-confirmed',action='store_true');a=p.parse_args()
+    if a.command=='status':
+        from ad_rules import VERSION as ad_rules_version
+        print(json.dumps({'version':VERSION,'ad_rules_version':ad_rules_version,'modules':MODULES,'settlement':'MANUAL_LOCAL_STAGING_PILOT'},ensure_ascii=False,indent=2));return
+    try:asyncio.run(run(a))
+    except PilotError as e:log(str(e),a.target,e.details);sys.exit(2)
+    except Exception as e:log('ENGINE_OR_NETWORK_ERROR',a.target,{'type':type(e).__name__});sys.exit(3)
+
+if __name__=='__main__':main()
