@@ -157,12 +157,17 @@ if(!host||!E||$('ksCongestionHeader285'))return;
 const labels={orders:'주문 집중도',main:'닭강정 조리 부담',side:'사이드 조리 부담',paid:'주문 금액'};
 const thresholds={5:{orders:3,main:12,side:8,paid:59395},10:{orders:5,main:18,side:12,paid:82050},15:{orders:6,main:24,side:16,paid:103550}};
 const el=(t,s)=>{const n=document.createElement(t);if(s!=null)n.textContent=s;return n},button=(s,fn)=>{const b=el('button',s);b.type='button';b.onclick=fn;return b};
-const style=el('style');style.textContent='#ksCongestionHeader285{display:flex;align-items:center;gap:6px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;padding:3px 0!important;min-height:22px!important;font-size:11px!important;max-width:100%}#ksCongestionHeader285[hidden]{display:none!important}.ksCgTrack{width:76px;height:6px;border-radius:8px;background:#d1d5db;overflow:hidden;display:inline-block}.ksCgFill{height:100%;display:block;width:0;background:#16a34a;transition:width .2s,background .2s}#ksCongestionDialog285{width:min(92vw,430px);max-height:82dvh;overflow:auto;padding:16px;border:1px solid var(--ks-line,#ddd);border-radius:14px;background:var(--ks-surface,#fff);color:var(--ks-text,#17243b)}#ksCongestionDialog285::backdrop{background:#0006}.ksCgRow{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.ksCgRow button{min-height:32px!important;font-size:12px!important;padding:5px 8px!important}.ksCgSlider{width:100%;accent-color:#2563eb}.ksCgNote{font-size:11px;line-height:1.5;color:var(--ks-muted,#64748b)}.ksCgGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px}.ksCgGrid>div{border:1px solid var(--ks-line,#ddd);border-radius:7px;padding:7px 3px}#ksCongestionDialog285 [hidden]{display:none!important}';document.head.append(style);
-const b=button('',()=>{if(!owner)return;if(!d.open)d.showModal();render()});b.id='ksCongestionHeader285';b.hidden=true;b.setAttribute('aria-label','매장 혼잡도 상세 (시범)');
+const style=el('style');style.textContent='#ksCongestionHeader285{display:flex;align-items:center;gap:6px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;padding:3px 0!important;min-height:22px!important;font-size:11px!important;max-width:100%}#ksCongestionHeader285[hidden]{display:none!important}.ksCgTrack{width:76px;height:6px;border-radius:8px;background:#d1d5db;overflow:hidden;display:inline-block}.ksCgFill{height:100%;display:block;width:0;background:#16a34a;transition:width .2s,background .2s}#ksCongestionDialog285{width:min(92vw,430px);max-height:82dvh;overflow:auto;padding:16px;border:1px solid var(--ks-line,#ddd);border-radius:14px;background:var(--ks-surface,#fff);color:var(--ks-text,#17243b)}#ksCongestionDialog285::backdrop{background:#0006}.ksCgRow{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.ksCgRow button{min-height:32px!important;font-size:12px!important;padding:5px 8px!important}.ksCgSlider{width:100%;accent-color:#2563eb}.ksCgNote{font-size:11px;line-height:1.5;color:var(--ks-muted,#64748b)}.ksCgGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px}.ksCgGrid>div{border:1px solid var(--ks-line,#ddd);border-radius:7px;padding:7px 3px}#ksCongestionDialog285 [hidden]{display:none!important}';style.textContent+='#ksCongestionDialog285 .ksCgEta{display:grid;justify-items:center;gap:5px;padding:14px 8px;margin:8px 0 10px;border-radius:10px;background:var(--ks-soft,#f1f5f9);text-align:center}#ksCongestionDialog285 .ksCgEta>span{font-size:14px;font-weight:650}#ksCongestionDialog285 .ksCgEtaValue{font-size:36px;line-height:1.15;letter-spacing:-1px;font-variant-numeric:tabular-nums}#ksCongestionDialog285 .ksCgEta small{font-size:11px;color:var(--ks-muted,#64748b)}#ksCongestionDialog285 .ksCgGrid{gap:4px;font-size:11px}#ksCongestionDialog285 .ksCgGrid>div{min-width:0;padding:5px 2px;line-height:1.25}#ksCongestionDialog285 .ksCgGrid p{font-size:11px;margin:3px 0!important;line-height:1.25}#ksCongestionDialog285 .ksCgGrid small{font-size:9px;white-space:nowrap;letter-spacing:-.35px}#ksCongestionDialog285 .ksCgRecap,#ksCongestionDialog285 .ksCgNote{font-size:11px;margin:7px 0;text-align:center;line-height:1.4}#ksCongestionDialog285>section:not(.ksCgEta){border-top:1px solid var(--ks-line,#ddd);margin-top:10px;padding-top:8px}';document.head.append(style);
+const b=button('',()=>{if(!owner)return;if(!d.open){settings.hidden=true;d.showModal()}render();void refresh()});b.id='ksCongestionHeader285';b.hidden=true;b.setAttribute('aria-label','매장 혼잡도 상세 (시범)');
 const title=el('span','혼잡도'),track=el('span'),fill=el('span'),scoreText=el('span','조회 대기');track.className='ksCgTrack';fill.className='ksCgFill';track.append(fill);b.append(title,track,scoreText);host.append(b);
 const d=el('dialog');d.id='ksCongestionDialog285';document.body.append(d);
 const head=el('div');head.className='ksCgRow';head.append(el('strong','매장 혼잡도 · 시범'),button('⚙ 설정',()=>{settings.hidden=!settings.hidden}),button('닫기',()=>d.close()));d.append(head);
-const msg=el('p'),details=el('div'),grid=el('div'),settings=el('section'),note=el('p');msg.className=note.className='ksCgNote';grid.className='ksCgGrid';settings.hidden=true;d.append(msg,details,grid,settings,note);
+const msg=el('p'),details=el('div'),grid=el('div'),settings=el('section'),note=el('p');
+msg.className=note.className='ksCgNote';grid.className='ksCgGrid';settings.hidden=true;
+const eta=el('section'),etaValue=el('strong','—'),etaSub=el('small','수집된 주문 기준 · 추정'),recap=el('p');
+eta.className='ksCgEta';etaValue.className='ksCgEtaValue';recap.className='ksCgRecap';
+eta.append(el('span','조리완료 예상시간'),etaValue,etaSub);
+d.append(eta,grid,recap,msg,settings);settings.append(details,note);
 const inputs={},vals={};
 for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();saveState.textContent='변경됨 · 가중치 저장을 누르면 모든 기기에 적용';render()};}
 const saveState=el('p','서버 설정 확인 중');saveState.className='ksCgNote';const saveBtn=button('가중치 저장',()=>void saveServer());settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render();void saveServer()}),saveBtn,saveState);
@@ -180,7 +185,15 @@ function render(){
  let result=null;if(data){result=E.calculate({orders:data.rows,nowMs:Date.now(),weights,thresholds,sourceFresh:data.fresh&&Date.now()-data.at<180000,historyComplete:true})}
  const score=result?.score;const color=score==null?'#94a3b8':score>=100?'#dc2626':score>=75?'#f97316':score>=50?'#eab308':'#16a34a';
  fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'미확인':Math.round(score)+'% 참고';scoreText.style.color=color;
- msg.textContent=err+(data?' · '+new Date(data.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' · '+(data.fresh?'PC 연결 확인 · 주문 수집 지연 가능':'PC 연결 미확인')+' · 미분류 메뉴 '+data.unknown+'건':'');
+ const fresh=!!data&&data.fresh&&Date.now()-data.at<90000;
+ const estimate=fresh&&data.unknown===0?E.estimateCompletion(data.rows,Date.now()):null;
+ const minutes=estimate?Math.ceil(estimate.remainingMinutes):null;
+ etaValue.textContent=minutes==null?'확인 필요':minutes===0?'0분':minutes+'분 남음';
+ etaValue.style.color=minutes==null?'#64748b':minutes>=15?'#dc2626':minutes>=8?'#b45309':'#15803d';
+ etaSub.textContent=minutes==null?(data?.unknown?'미분류 메뉴 있음 · 예상 보류':'주문 수집 상태 확인 필요'):'수집된 주문 전체 기준 · 실제 완료 미확인';
+ msg.textContent=data?'갱신 '+new Date(data.at).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' · 30초 주기'+(fresh?'':' · 연결 확인 필요'):err;
+ recap.textContent=result?'최근 15분 · 닭강정 '+result.metrics[15].mainQuantity+'개 · 사이드 '+result.metrics[15].side.toFixed(1)+'분':'';
+ 
  details.replaceChildren();grid.replaceChildren();
  if(result){for(const k of Object.keys(labels)){const r=el('div');r.className='ksCgRow';const n=el('span',labels[k]);const v=el('strong',result.components?Math.round(result.components[k])+'점':'—');r.append(n,v);details.append(r)}
  for(const m of [5,10,15]){const v=result.metrics[m],cell=el('div');cell.append(el('strong',m+'분'),el('p',v.orders+'건'),el('p',format(v.paid)+'원'),el('small','닭 '+v.mainQuantity+'개 · 사이드 '+v.side.toFixed(1)+'분'));grid.append(cell)}
@@ -191,7 +204,7 @@ async function session(s){
  try{const r=await db().rpc('store_owner_id');if(n!==epoch||r.error||r.data!==uid)return;owner=uid;weights=restore();b.hidden=false;last=0;err='조회 대기';render();void loadServer();void refresh()}catch{}
 }
 async function refresh(){
- if(!owner||busy||document.hidden||$('app')?.classList.contains('hidden')||Date.now()-last<60000)return;
+ if(!owner||busy||document.hidden||$('app')?.classList.contains('hidden')||Date.now()-last<30000)return;
  const u=owner,n=epoch;busy=true;last=Date.now();
  try{
  const from=new Date(Date.now()-90*60000).toISOString();
@@ -211,5 +224,5 @@ async function refresh(){
  }catch(e){if(n===epoch){data=null;err='혼잡도 조회 실패'}}finally{busy=false;if(n===epoch)render()}
 }
 function bind(){if(bound||!db()?.auth)return;bound=true;db().auth.onAuthStateChange((event,s)=>{if(event==='TOKEN_REFRESHED'&&s?.user?.id===owner)return;setTimeout(()=>session(s),0)});db().auth.getSession().then(r=>session(r.data?.session)).catch(()=>{})}
-window.addEventListener('load',bind);bind();document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=0;refresh()}});setInterval(()=>{bind();refresh()},60000);$('logout')?.addEventListener('click',()=>{owner='';epoch++;data=null;b.hidden=true;if(d.open)d.close()});
+window.addEventListener('load',bind);bind();document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=0;refresh()}});setInterval(()=>{bind();if(!document.hidden){render();refresh()}},30000);$('logout')?.addEventListener('click',()=>{owner='';epoch++;data=null;b.hidden=true;if(d.open)d.close()});
 })();
