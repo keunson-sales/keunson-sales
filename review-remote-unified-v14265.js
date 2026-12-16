@@ -118,7 +118,7 @@ async function registerSelected(){
   const chosen=picked.map(x=>{
    const r=byId.get(x.key);
    if(!r||!pending(r)||!r.reply_draft||x.area.value!==r.reply_draft||r.reply_draft.trim()!==r.reply_draft)throw Error('저장된 미답변 초안을 확인하세요: '+x.key);
-   const q=plan('baemin',[r],{pending,checked:()=>false});
+   const q=plan('baemin',[r],{pending,checked:x=>!!x.review_checked_at?false:x.rating<5});
    if(q.items.length!==1)throw Error('답글 내용 확인 및 승인 필요: '+(r.nickname||x.key));
    return {row:r,id:x.key,text:r.reply_draft};
   });
@@ -132,7 +132,7 @@ async function registerSelected(){
   const req=jobsToInsert.map(x=>x.request_id);
   for(let i=0;i<12&&!document.hidden;i++){
    await wait(10000);
-   const states=await read(db.from(v3jobs).select('request_id,state,expires_at,result').eq('user_id',u).in('request_id',req));
+   const states=await read(db.from(v3jobs).select('request_id,state,created_at,finished_at,expires_at,result').eq('user_id',u).in('request_id',req));
    if(states?.length!==req.length)throw Error('등록 상태 조회 불완전');
    const counts={pending:0,running:0,done:0,failed:0,uncertain:0,expired:0};
    for(const s of states){const state=s.state==='pending'&&Date.parse(s.expires_at)<=Date.now()?'expired':s.state;if(state in counts)counts[state]++;}
@@ -156,8 +156,10 @@ function prepareSelection(){
    cb=old.cloneNode(false);cb.checked=false;cb.dataset.v3RegisterSelect=key;cb.setAttribute('aria-label','배민 답글 등록 대상 선택');old.replaceWith(cb);
    cb.addEventListener('change',updateSelection);
    const refresh=()=>{const value=area.value;const disabled=!value.trim()||value.includes('[사장님 확인 필요]')||value.length>5000;if(cb.disabled!==disabled)cb.disabled=disabled;if(disabled)cb.checked=false;updateSelection();};
-   area.addEventListener('input',refresh);refresh();
+   area.addEventListener('input',refresh);
   }
+  const value=area.value,disabled=!value.trim()||value.includes('[사장님 확인 필요]')||value.length>5000;
+  if(cb.disabled!==disabled)cb.disabled=disabled;if(disabled)cb.checked=false;
  }
  updateSelection();
 }
