@@ -344,15 +344,16 @@ async def review_db_store(page,rows,observed,known,sync=False):
     for(const r of data||[])existing.set(r.review_id,r);
    }
    const norm=x=>String(x??'').replace(/\\s+/g,' ').trim();
-   let matched=0, mismatch=0, nonemptyMatched=0, photoMatched=0;
+   let matched=0, mismatch=0, nonemptyMatched=0, photoMatched=0, answeredMatched=0;
    for(const r of observed){
     const e=existing.get(r.review_id);
     if(!e)continue;
     const same=norm(r.nickname)===norm(e.nickname)&&r.rating===e.rating&&norm(r.contents)===norm(e.contents)&&String(e.created_at_text||'').slice(0,10)===r.created_at_text&&Array.isArray(e.image_urls)&&e.image_urls.length===r.image_urls.length;
-    if(same){matched++;if(r.contents)nonemptyMatched++;if(r.image_urls.length)photoMatched++}else mismatch++;
+    if(same){matched++;if(r.contents)nonemptyMatched++;if(r.image_urls.length)photoMatched++;if(r.answered&&e.answered&&norm(r.reply_original)===norm(e.reply_original))answeredMatched++}else mismatch++;
    }
    const missing=rows.filter(r=>!existing.has(r.review_id));
    let changed=0;
+   if(rows.some(r=>r.answered&&(!existing.has(r.review_id)||sync&&(!existing.get(r.review_id).answered||norm(existing.get(r.review_id).reply_original)!==norm(r.reply_original))))&&answeredMatched<1)return {code:'REVIEW_REPLY_MAPPING_UNVERIFIED'};
    if(sync&&(mismatch>0||matched<1&&rows.length))return {code:'REVIEW_SYNC_MAPPING_UNVERIFIED',structured_matches:matched,structured_mismatches:mismatch};
    const baseline=known.filter(k=>existing.has(k)).length;
    const evidence={known_verified:baseline,structured_matches:matched,structured_mismatches:mismatch,nonempty_matches:nonemptyMatched,photo_count_matches:photoMatched,requested_new:rows.length,missing:missing.length,existing_preserved:rows.length-missing.length};
@@ -694,7 +695,7 @@ async def scan_baemin(engine,cfg,urls,target):
         results.append(module)
       except PilotError as e:
         if live:await report_v3_status(engine,module,'error',str(e))
-        retryable={'REVIEW_DB_READ_ERROR','REVIEW_DB_INSERT_ERROR','REVIEW_DB_VERIFY_ERROR','REVIEW_CARD_FIELDS_UNVERIFIED','REVIEW_STRUCTURED_FIELDS_UNVERIFIED','REVIEW_DB_MAPPING_UNVERIFIED','REVIEW_PREVIOUS_ID_NOT_FOUND','REVIEW_SCROLL_TARGET_UNVERIFIED','REVIEW_SCROLL_CONTINUITY_UNVERIFIED','LAYOUT_OR_LOADING_UNVERIFIED','AD_BUDGET_UNVERIFIED','AD_DB_READ_ERROR','AD_DB_INSERT_ERROR','AD_DB_VERIFY_ERROR'}
+        retryable={'REVIEW_DB_READ_ERROR','REVIEW_DB_INSERT_ERROR','REVIEW_DB_VERIFY_ERROR','REVIEW_CARD_FIELDS_UNVERIFIED','REVIEW_STRUCTURED_FIELDS_UNVERIFIED','REVIEW_DB_MAPPING_UNVERIFIED','REVIEW_REPLY_MAPPING_UNVERIFIED','REVIEW_PREVIOUS_ID_NOT_FOUND','REVIEW_SCROLL_TARGET_UNVERIFIED','REVIEW_SCROLL_CONTINUITY_UNVERIFIED','LAYOUT_OR_LOADING_UNVERIFIED','AD_BUDGET_UNVERIFIED','AD_DB_READ_ERROR','AD_DB_INSERT_ERROR','AD_DB_VERIFY_ERROR'}
         if not live or str(e) not in retryable:raise
         log('COLLECTION_MODULE_FAILED',module,{'cycle':cycle,'reason':str(e),'next_regular_cycle':True})
       except Exception as e:
