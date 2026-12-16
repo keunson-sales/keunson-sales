@@ -105,7 +105,10 @@ def main():
             si.hStdInput=ih
             si.hStdOutput=oh
             si.hStdError=oh
-            cmd=[sys.executable,"-u",str(root/"supervisor.py"),"run","auto",args.target,"--single-store-confirmed"]
+            child_python=Path(sys.executable)
+            if child_python.name.lower()=="pythonw.exe":child_python=child_python.with_name("python.exe")
+            if not child_python.is_file():raise RuntimeError("CONSOLE_PYTHON_MISSING")
+            cmd=[str(child_python),"-u",str(root/"supervisor.py"),"run","auto",args.target,"--single-store-confirmed"]
             if day:cmd.extend(["--date",day])
             os.environ["PYTHONUTF8"]="1"
             os.environ["KEUNSON_V3_AD_WRITE"]="1" if args.ad_write else "0"
@@ -114,7 +117,7 @@ def main():
                 os.environ["KEUNSON_V3_STOP_FILE"]=str(stop_file)
             command=C.create_unicode_buffer(subprocess.list2cmdline(cmd))
             try:
-                ok=K.CreateProcessW(sys.executable,command,None,None,True,0x08000000,None,str(root),C.byref(si),C.byref(pi))
+                ok=K.CreateProcessW(str(child_python),command,None,None,True,0x08000000,None,str(root),C.byref(si),C.byref(pi))
                 if not ok:raise C.WinError(C.get_last_error())
             finally:
                 os.set_handle_inheritable(ih,False)
