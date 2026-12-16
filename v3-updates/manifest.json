@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "generation": 1,
+  "generation": 2,
   "module": "baemin.ads.rules",
   "files": {
-    "ad_rules.py": "536f230886031cc279a7717fbe29868f00cec3c05e4c12b913460b7f9953e1a5"
+    "ad_rules.py": "643665e6250a5eb57221841ecebf17c5ccb2a3ef164b8fd7d1cc8055967b211e"
   }
 }
