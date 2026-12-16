@@ -60,7 +60,7 @@ async function consumeNoticeRoute(){
  if(routeRunning||!routePending||!isSignedIn()||document.readyState!=='complete')return;
  routeRunning=true;
  try{
-  if(!await checkOwner()||!isSignedIn())return;
+  if(!await checkOwner()||!isSignedIn()){routePending=null;return;}
   const r=routePending;routePending=null;
   const sub={baemin:'cpBaemin',coupang:'cpCoupang',yogiyo:'ygTab',reviews:'rhTab'}[r];
   const main=sub?'review':r==='live'?'realtime':r==='home'?'home':r==='ads'?'sales':null;
@@ -71,7 +71,7 @@ async function consumeNoticeRoute(){
   if(sub){$(sub).click();if(r==='baemin')$('rvReload')?.click();}
   if(r==='ads')Array.from(document.querySelectorAll('.ks1493nav button')).find(b=>b.textContent.trim()==='광고분석')?.click();
   window.scrollTo(0,0);
- }catch{await open()}finally{routeRunning=false;if(routePending&&isSignedIn())void consumeNoticeRoute();}
+ }catch{routePending=null;await open()}finally{routeRunning=false;if(routePending&&isSignedIn())void consumeNoticeRoute();}
 }
 
 function displayHistory(result){
