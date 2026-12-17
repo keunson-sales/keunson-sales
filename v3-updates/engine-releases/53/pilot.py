@@ -571,11 +571,16 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
   if restricted:raise PilotError('PORTAL_RESTRICTED')
   if stopping():return
   # Poll the owner-saved schedule without opening any merchant tab.
-  row=await ops.bid_schedule(db_page)
-  due=ops.bid_due(row['schedule'],row['revision'],datetime.now(timezone.utc))
-  campaign=str(cfg['baemin']['campaign_id'])
-  statefile=BASE/('bid-state-'+str(cfg['baemin']['shop_id'])+'-'+campaign+'.json')
-  prior=json.loads(statefile.read_text(encoding='utf-8')) if statefile.exists() else None
+  try:
+   row=await ops.bid_schedule(db_page)
+   due=ops.bid_due(row['schedule'],row['revision'],datetime.now(timezone.utc))
+   campaign=str(cfg['baemin']['campaign_id'])
+   statefile=BASE/('bid-state-'+str(cfg['baemin']['shop_id'])+'-'+campaign+'.json')
+   prior=json.loads(statefile.read_text(encoding='utf-8')) if statefile.exists() else None
+  except Exception as e:
+   code=str(e) if isinstance(e,PilotError) else type(e).__name__
+   await report('error','BID_SCHEDULE_CHECK:'+code)
+   return
   if prior is not None and (not isinstance(prior,dict) or prior.get('owner')!=row['uid']):
    await report('error','BID_STATE_OWNER_UNVERIFIED');return
   if not bid_tab_needed(prior,due):
@@ -604,6 +609,11 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
     if not r.get('db_write'):raise PilotError('BID_AD_DB_UNVERIFIED')
     await report_v3_status(engine,'baemin.ads','ok','AD_DB_VERIFIED')
    await ops.bid_tick(ap,db_page,cfg,checked,refresh,save_observation,report,stopping)
+  except PilotError as e:
+   if str(e) in ops.BID_RESTRICTED:raise
+   await report('error','BID_TAB_ERROR:'+str(e))
+  except Exception as e:
+   await report('error','BID_TAB_ERROR:'+type(e).__name__)
   finally:
    ap=engine.pages.pop(key,None)
    engine.responses.pop(key,None)
