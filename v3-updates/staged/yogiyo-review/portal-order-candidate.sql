@@ -41,7 +41,7 @@ CREATE OR REPLACE FUNCTION public.ks_yogiyo_page_v14189(p_filter text DEFAULT 'a
 AS $function$
 with base as materialized (
  select r.*, case when o.ordered_ids is not null and (select count(*) from public.store_yogiyo_reviews y where y.user_id=r.user_id and y.review_date=r.review_date)=cardinality(o.ordered_ids) and not exists(select 1 from public.store_yogiyo_reviews y where y.user_id=r.user_id and y.review_date=r.review_date and not(y.review_id=any(o.ordered_ids))) then array_position(o.ordered_ids,r.review_id) end as portal_position, (r.reply_status='unknown' or jsonb_array_length(r.warnings)>0 or (r.reply_status='unanswered' and (coalesce(r.rating,0)<=3 or r.review_text ~ '불만|실망|환불|누락|이물|불친절|배탈|상했|차갑|식었|눅눅|딱딱|질기|질겨|배달.*늦|맛없|맛 없|아쉽|별로|오배송|덜 익|안 익'))) as needs_check
- from public.store_yogiyo_reviews r left join public.ks_yogiyo_portal_order_v3 o on o.user_id=r.user_id and o.review_day=r.review_date where user_id=(select public.store_owner_id())
+ from public.store_yogiyo_reviews r left join public.ks_yogiyo_portal_order_v3 o on o.user_id=r.user_id and o.review_day=r.review_date where r.user_id=(select public.store_owner_id())
 ), filtered as (
  select * from base where (case p_filter when 'unanswered' then reply_status='unanswered' when 'answered' then reply_status='answered' when 'check' then needs_check else true end) and strpos(lower(nickname||' '||review_text||' '||review_id),lower(coalesce(p_search,'')))>0
 ), paged as (
