@@ -25,7 +25,7 @@
   const rate=(n,d)=>d>0?n/d*100:null;
   const pct=n=>n==null?'—':n.toFixed(1)+'%';
   const key=r=>JSON.stringify([r.channel,r.order_id,stamp(r.ordered_at)]);
-  function defaultCompareMode260(d){const weekday=new Date(d+'T00:00:00Z').getUTCDay();return [0,5,6].includes(weekday)?'week':'prev';}
+  function defaultCompareMode260(d){return 'week';}
   function historyDays(d){
     const prev=shift(d,-1),week=shift(d,-7);
     return {prev:prev>=CUTOFF?prev:null,week:week>=CUTOFF?week:null,dates:[prev,week].filter(x=>x>=CUTOFF)};
@@ -138,7 +138,7 @@
     while(cache.size>12)cache.delete(cache.keys().next().value);
     return promise;
   }
-  let ai=null,aiProvider236='gemini',gptCache236=new Map(),gptFlights236=new Map(),aiEpoch236=0,currentMount=null,selection='all',groupMode='1',compareMode='prev',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
+  let ai=null,aiProvider236='gemini',gptCache236=new Map(),gptFlights236=new Map(),aiEpoch236=0,currentMount=null,selection='all',groupMode='1',compareMode='week',scope='',tipNode=null,tipAnchor=null,eventsReady=false;
   const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x};
   const add=(parent,tag,cls,txt)=>{const x=el(tag,cls,txt);parent.append(x);return x};
   function hideTip(){if(tipNode)tipNode.hidden=true;tipAnchor=null;}
@@ -196,7 +196,7 @@
     return {sales:Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null,message:Number.isSafeInteger(v)&&v>0&&v<=100000000?'':'저장된 AI 예측 없음 · AI 경영관리에서 분석 실행'};
   }
   function invalidate(){cache.clear();settlementDiscountCache.clear();}
-  function reset(){root.__ksLiveProfitSnapshot284=null;invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='prev';scope='';hideTip();}
+  function reset(){root.__ksLiveProfitSnapshot284=null;invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='week';scope='';hideTip();}
   function style(){
     if(document.getElementById('ks1491style'))return;
     const s=el('style');s.id='ks1491style';s.textContent=`
@@ -249,7 +249,7 @@
     const old=tables.querySelector('.ks-viz-grid,.ks1491grid');if(!old)return;
     const s=summarize(rows,d,limit),ds=summarize(rows,d,limit,'delivery');
     stats.classList.add('ks1491stats');stats.replaceChildren();
-    const sales=kpi(stats,d===day(Date.now())?'오늘 매출':'매출','수집된 상품매출과 가게배달 배달비, 포장 결제액 기준. 금·토·일은 지난주 동요일, 월~목은 전일을 기본 비교합니다. 상단 매출 카드를 누르면 페이지 전체의 비교일을 전환합니다. 매출과 주문수는 같은 시각까지 비교합니다. 미수집 주문은 포함하지 않습니다.','hero');
+    const sales=kpi(stats,d===day(Date.now())?'오늘 매출':'매출','수집된 상품매출과 가게배달 배달비, 포장 결제액 기준. 모든 요일은 지난주 동요일을 기본 비교합니다. 상단 매출 카드를 누르면 페이지 전체의 비교일을 전환합니다. 매출과 주문수는 같은 시각까지 비교합니다. 미수집 주문은 포함하지 않습니다.','hero');
     const heroHit=add(sales,'button','ks170heroHit');heroHit.type='button';
     const heroHint=add(sales,'div','ks170heroHint');heroHint.setAttribute('aria-hidden','true');
     const forecast=kpi(stats,'AI 예상 매출','카드를 누르면 Gemini와 GPT의 저장된 종일 예상매출을 전환합니다. 신규 AI 분석은 실행하지 않습니다.','ai');
