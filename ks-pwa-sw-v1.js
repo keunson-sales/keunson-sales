@@ -7,6 +7,7 @@ function noticeRoute(body='',tag='',kind=''){
  if(['pc_offline','collection_failure','update_result'].includes(kind)||/v2:incident:|v2:update\.|collect:|pc:|매장 PC|수집 상태|수집 장애|정상 복구|업데이트 결과/i.test(x))return 'server';
  if(kind==='inventory_low'||/v2:inventory\.|실사 재고|재고 부족/i.test(x))return 'inventory';
  if(kind==='weather_alert'||/v2:weather\.|물류.*(?:예보|기상|위험)/i.test(x))return 'weather';
+ if(kind==='congestion'||/v1:congestion:|매장 (?:매우 )?혼잡|매장 혼잡도 정상 복귀/.test(x))return 'congestion';
  if(['sales_goal','sales_drop'].includes(kind)||/v2:sales\.|혼잡|매출 목표|매출 급감|매출 감소 확인|sales_goal|sales_drop|congestion/i.test(x))return 'live';
  if(['daily_report','operation_schedule'].includes(kind)||/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
  if(kind==='ad_anomaly'||/v2:ad\.|광고 효율|ad_anomaly/i.test(x))return 'ads';
