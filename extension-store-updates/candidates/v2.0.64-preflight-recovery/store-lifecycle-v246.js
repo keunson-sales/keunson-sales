@@ -41,8 +41,10 @@ let pcBusy=false,pcOwnedOrder=null;
 const KS_READ_OWNED264='ks_read_owned_tabs_v264';
 const ksReadPath264=u=>{try{const x=new URL(u);return x.origin==='https://store.coupangeats.com'&&['/merchant/management/cmg/','/merchant/management/reviews'].includes(x.pathname);}catch{return false;}};
 async function ksReadRecords264(){return (await chrome.storage.session.get(KS_READ_OWNED264))[KS_READ_OWNED264]||{};}
-async function ksReadRemember264(t,url){if(!ksReadPath264(url))return;const r=await ksReadRecords264();r[t.id]={id:t.id,windowId:t.windowId,orderTab:!!t.orderTab,url,created:Date.now()};await chrome.storage.session.set({[KS_READ_OWNED264]:r});}
-async function ksReadForget264(id){const r=await ksReadRecords264();if(!r[id])return;delete r[id];await chrome.storage.session.set({[KS_READ_OWNED264]:r});}
+let ksReadWrite264=Promise.resolve();
+function ksReadMutate264(fn){const next=ksReadWrite264.then(async()=>{const r=await ksReadRecords264();if(fn(r)!==false)await chrome.storage.session.set({[KS_READ_OWNED264]:r});});ksReadWrite264=next.catch(()=>{});return next;}
+async function ksReadRemember264(t,url){if(!ksReadPath264(url))return;await ksReadMutate264(r=>{r[t.id]={id:t.id,windowId:t.windowId,orderTab:!!t.orderTab,url,created:Date.now()};});}
+async function ksReadForget264(id){await ksReadMutate264(r=>{if(!r[id])return false;delete r[id];});}
 async function ksReadClose264(record){
  const saved=(await ksReadRecords264())[record.id];
  if(!saved||saved.windowId!==record.windowId||saved.created!==record.created)return false;
@@ -125,8 +127,8 @@ async function pcWindow(url,purpose='read'){
  try{
   w=await chrome.windows.create({url:'about:blank',focused:false,state:'minimized',type:'normal'});
   if(w?.id==null||w.tabs?.length!==1||w.tabs[0].id==null)throw Error('BACKGROUND_WINDOW_UNAVAILABLE');
-  await ksConfirmMinimized(w.id, 'BACKGROUND_WINDOW_NOT_MINIMIZED');
   const t={windowId:w.id,id:w.tabs[0].id};if(purpose==='read'){await ksReadRemember264(t,url);t.readOwned=true;}
+  await ksConfirmMinimized(w.id, 'BACKGROUND_WINDOW_NOT_MINIMIZED');
   await chrome.tabs.update(t.id,{url});return t;
  }catch(e){if(w?.id!=null){const r=w.tabs?.[0]?.id!=null?(await ksReadRecords264())[w.tabs[0].id]:null;if(r)await ksReadClose264(r);else if(purpose==='reply')try{await chrome.windows.remove(w.id);}catch{}}throw e;}
 }
