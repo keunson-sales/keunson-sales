@@ -1,0 +1,31 @@
+/* V14.285: keep popup content within its visible frame; never clip unclassified grids. */
+dialog:not(#ksMobileMenu80){box-sizing:border-box!important;max-width:calc(100vw - 24px)!important;max-height:90dvh!important;overscroll-behavior:contain}
+dialog:not(#ksMobileMenu80)>:is(div,section,article,header,main,details){min-width:0;max-width:100%;box-sizing:border-box}
+dialog :is(h2,h3,h4,p,pre){overflow-wrap:anywhere}
+dialog :is(img,svg,canvas,video){max-width:100%}
+dialog pre{white-space:pre-wrap;word-break:break-word}
+dialog .ksDlgTableHost285{min-width:0!important;max-width:100%!important;box-sizing:border-box}
+dialog table.ksDlgFit285,dialog table.ksDlgStack285{width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important;white-space:normal!important;box-sizing:border-box;border-collapse:collapse}
+dialog table.ksDlgFit285 :is(th,td),dialog table.ksDlgStack285 :is(th,td){width:auto!important;min-width:0!important;max-width:none!important;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;font-variant-numeric:tabular-nums;padding:8px 6px!important}
+dialog table.ksDlgFit285 :is(th,td):not(:first-child){text-align:right}
+dialog table.ksDlgFit285 :is(th,td):first-child{text-align:left}
+dialog table.ksDlgFit285 :is(th,td)>:is(button,select,input),dialog table.ksDlgStack285 :is(th,td)>:is(button,select,input){max-width:100%;min-width:0;white-space:normal}
+dialog table.ksDlgStack285{display:block!important}
+dialog table.ksDlgStack285 thead{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap!important}
+dialog table.ksDlgStack285 :is(tbody,tfoot){display:block!important;width:100%!important}
+dialog table.ksDlgStack285 tr{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;padding:7px 9px;margin:7px 0;border:1px solid var(--ks-line,#dce2e9);border-radius:9px;min-width:0;box-sizing:border-box}
+dialog table.ksDlgStack285 tr:has(>th):first-child:not(:has(>td)){position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)}
+dialog table.ksDlgStack285 tr>:is(th,td){display:block!important;position:static!important;box-shadow:none!important;text-align:left!important;border:0!important;padding:5px 3px!important;min-width:0!important;max-width:100%!important}
+dialog table.ksDlgStack285 tr>:is(td,th):first-child{grid-column:1/-1;font-weight:650;border-bottom:1px solid var(--ks-line,#dce2e9)!important}
+dialog table.ksDlgStack285 [data-ks-dlg-label285]::before{content:attr(data-ks-dlg-label285);display:block;font-size:10px;line-height:1.3;font-weight:400;color:var(--ks-muted,#64748b);margin-bottom:3px;white-space:normal}
+dialog table.ksDlgStack285 tr.ksDlgMessage285{display:block!important}
+dialog.ksGptMonth285{width:min(94vw,550px)!important;padding:16px!important}
+dialog.ksGptMonth285 .ksGptMonthHead285{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+dialog.ksGptMonth285 h3{margin:0;min-width:0;font-size:17px}
+dialog.ksGptMonth285 button{background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;white-space:nowrap;min-width:0!important;padding:7px 9px!important}
+dialog.ksGptMonth285 button:hover{background:var(--ks-soft,#eef2f7)!important}
+dialog.ksGptMonth285 table{width:100%!important;min-width:0!important;table-layout:fixed!important}
+dialog.ksGptMonth285 th:first-child,dialog.ksGptMonth285 td:first-child{width:43%!important;text-align:left}
+dialog.ksGptMonth285 th:last-child,dialog.ksGptMonth285 td:last-child{text-align:right;white-space:nowrap!important}
+dialog.ksGptMonth285 tbody td:last-child{font-weight:650}
+@media(max-width:480px){dialog:not(#ksMobileMenu80):not(.ksReceipt186){padding:12px!important}dialog table.ksDlgFit285 :is(th,td){font-size:12px!important;padding:7px 4px!important}dialog table.ksDlgStack285 tr{gap:0 8px;padding:7px}dialog .ksAccRow234{min-width:0;grid-template-columns:minmax(52px,1fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,.65fr)!important}dialog .ksAccRow234>*{min-width:0;white-space:normal!important;overflow-wrap:anywhere}dialog.ksGptMonth285 h3{font-size:15px}}
