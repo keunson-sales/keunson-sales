@@ -17,7 +17,7 @@ PROFILE = BASE / "profiles" / "chromium"
 STATUS = ROOT / "v3-startup-status.json"
 LOG = ROOT / "v3-startup.log"
 ARGS = ["--target", "baemin.watch", "--watch", "--ad-write", "--bid-write"]
-EXPECTED = {"generation":52,"core.py":"9ab89bf620d8b2c0758916cff39b551d220f17cbebcedc7ae1e54623f269fcc3","pilot.py":"b7346cfdb61380b58fec754045954d15e8b9ef8340cf2229d4970c9cddb8b567","release_selftest.py":"516194e34e150000cf967c2eeb90e9d111f6550b1d5a2788f91cafc8823c5954"}
+EXPECTED = {"generation":53,"core.py":"f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525","pilot.py":"df9f719e829920c0becd918160db4ad6f5466ea2e551726eaf35304f98272ddd","release_selftest.py":"b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354"}
 ADAPTER_HASH = "4de0a2f746bc0320dca9aa46904c0c39438397d563f7334c4995659b32fb9a59"
 
 def status(code, **extra):
@@ -115,7 +115,7 @@ def main():
     if found:
         status("V3_ALREADY_RUNNING", processes=found)
         return 0
-    status("V3_STARTING", generation=52, target="baemin.watch")
+    status("V3_STARTING", generation=53, target="baemin.watch")
     sys.argv = [str(ROOT / "background-v3.py"), *ARGS]
     try:
         runpy.run_path(str(ROOT / "background-v3.py"), run_name="__main__")
