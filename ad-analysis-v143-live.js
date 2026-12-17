@@ -412,19 +412,21 @@ function liveSummarize143(rows,day,ch,cut,orders,available){
  const sorted=rows.filter(x=>x.platform===ch&&x.campaign_key===(ch==='baemin'?'13711143':'1008661')&&x.period_type===(ch==='baemin'?'month':'day')&&x.period_start===(ch==='baemin'?day.slice(0,7)+'-01':day)&&Date.parse(x.observed_at)<end&&Date.parse(x.observed_at)<=cut).sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at));
  const inside=sorted.filter(x=>Date.parse(x.observed_at)>=base),last=inside.at(-1),lastT=last?Date.parse(last.observed_at):null;
  const bins=Array.from({length:24},(_,h)=>({h,spend:0,gapSpend:0,gapFrom:null,gapTo:null,coverage:0,sales:available?0:null,matchedSales:available?0:null,matchedOrders:available?0:null,orders:available?0:null,valid:false,estimated:false,correction:false}));
- const factor=last?.vat_basis==='excluded'?1.1:1;
+ // Coupang portal reports net spend; legacy unknown observations use that basis.
+ const basis=x=>ch==='coupang'&&(!x?.vat_basis||x.vat_basis==='unknown')?'excluded':x?.vat_basis;
+ const factor=basis(last)==='excluded'?1.1:1;
  let total=0,usable=0,coveredUntil=base,complete=!!last,prev=null,adjusted=false;
  function allocate(a,b,delta,gap){if(!(b>a))return;for(const z of bins){const l=Math.max(a,base+z.h*H),u=Math.min(b,base+(z.h+1)*H,cut);if(u<=l)continue;const amount=(Math.round(delta*(u-a)/(b-a))-Math.round(delta*(l-a)/(b-a)))*factor;z.coverage+=u-l;z.spend+=amount;if(delta!==0&&(u-l<b-a||gap))z.estimated=true;if(gap){z.longGap=true;z.gapSpend+=amount;z.gapFrom=z.gapFrom==null?a:Math.min(z.gapFrom,a);z.gapTo=z.gapTo==null?b:Math.max(z.gapTo,b);}}}
  for(const x of sorted){
    const b=Date.parse(x.observed_at),a=Date.parse(x.interval_start),delta=x.delta_spend==null?null:Number(x.delta_spend);
-   const valid=Number.isFinite(a)&&a<b&&Number.isFinite(delta)&&delta>=0&&x.kind!=='correction'&&x.vat_basis===last?.vat_basis&&(!prev||a>=prev);
+   const valid=Number.isFinite(a)&&a<b&&Number.isFinite(delta)&&delta>=0&&x.kind!=='correction'&&basis(x)===basis(last)&&(!prev||a>=prev);
    if(b<base){prev=b;continue;}
    if(valid){
     if(a>=base){total+=delta;usable++;if(a>coveredUntil)complete=false;coveredUntil=Math.max(coveredUntil,b);}
     else if(delta===0){usable++;coveredUntil=Math.max(coveredUntil,b);}
     else {complete=false;}
     if(ch==='coupang'||a>=base||b-a<=20*60000)allocate(a,b,delta,b-a>20*60000);
-   }else if(ch==='coupang'&&x===inside[0]&&x.kind==='baseline'&&delta==null&&b>base&&num(x.cumulative_spend)>0&&x.vat_basis===last?.vat_basis){complete=false;allocate(base,b,num(x.cumulative_spend),true);
+   }else if(ch==='coupang'&&x===inside[0]&&x.kind==='baseline'&&delta==null&&b>base&&num(x.cumulative_spend)>0&&basis(x)===basis(last)){complete=false;allocate(base,b,num(x.cumulative_spend),true);
    }else {complete=false;if(x.kind==='correction'||delta<0){adjusted=true;if(Number.isFinite(a)&&a<b)for(const z of bins){if(Math.min(b,base+(z.h+1)*H)>Math.max(a,base+z.h*H))z.correction=true;}}}
    prev=b;
  }
@@ -435,7 +437,7 @@ function liveSummarize143(rows,day,ch,cut,orders,available){
  const spend=ch==='coupang'?num(last?.cumulative_spend)==null?null:num(last.cumulative_spend)*factor:usable?total*factor:null;
  const sales=available?realOrders.reduce((a,o)=>a+o.gross,0):null;
  const hourlySpend=bins.reduce((a,z)=>a+(z.spend??0),0),unallocated=ch==='coupang'&&spend!=null?spend-hourlySpend:null;
- return {ch,day,base,last,lastT,spend,sales,bins,hourlySpend,unallocated,complete:ch==='coupang'?spend!=null:complete&&usable>0,adjusted,vat:last?.vat_basis||'unknown',available};
+ return {ch,day,base,last,lastT,spend,sales,bins,hourlySpend,unallocated,complete:ch==='coupang'?spend!=null:complete&&usable>0,adjusted,vat:last?(basis(last)||'unknown'):'unknown',available};
 }
 async function liveRead143(m,day,compare,force=false){
  if(!m.strategyOwner||!root.__ksSharedDb)throw Error('매장 로그인 필요');
@@ -468,7 +470,7 @@ function liveCards143(parent,data,which){
  if(x.ch==='baemin')append(c,'b','현재 확인 입찰가 '+liveMoney143(num(x.last?.cpc)));
  if(x.ch==='coupang'&&which==='coupang'){
  const k=append(c,'div',null,'ka143metrics'),r=x.last||{},a=num(r.ad_sales),o=num(r.ad_orders),im=num(r.ad_impressions),cl=num(r.ad_clicks);
- for(const [l,v] of [['광고매출',liveMoney143(a)],['ROAS (관측 금액)',livePct143(a,num(r.cumulative_spend))],['광고주문',o==null?'—':o+'건'],['노출수',n(im)],['클릭수',n(cl)],['클릭률',livePct143(cl,im)],['주문 전환율',livePct143(o,cl)],['신규 고객',n(num(r.new_customers))],['광고 주문당 비용',liveMoney143(o>0&&x.spend!=null?x.spend/o:null)]])liveMetric143(k,l,v);
+ for(const [l,v] of [['광고매출',liveMoney143(a)],['ROAS (VAT 포함 광고비)',livePct143(a,x.spend)],['광고주문',o==null?'—':o+'건'],['노출수',n(im)],['클릭수',n(cl)],['클릭률',livePct143(cl,im)],['주문 전환율',livePct143(o,cl)],['신규 고객',n(num(r.new_customers))],['광고 주문당 비용',liveMoney143(o>0&&x.spend!=null?x.spend/o:null)]])liveMetric143(k,l,v);
  }
  }
 }
