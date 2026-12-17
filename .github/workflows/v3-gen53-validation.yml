@@ -20,7 +20,7 @@ jobs:
           for name,sha in m['files'].items():
               data=(d/name).read_bytes()
               assert hashlib.sha256(data).hexdigest()==sha, name
-          for path in list(d.glob('*.py'))+[root/'tools/background-v3.py',root/'tools/v3-startup-runner.py']:
+          for path in list(d.glob('*.py'))+[root/'tools/background-v3.py',root/'tools/v3-startup-runner.py',root/'tools/install-gen53.py']:
               compile(path.read_bytes(),str(path),'exec')
           assert (d/'review_ops.py').read_bytes()==(root/'engine-releases/52/review_ops.py').read_bytes()
           tree=ast.parse((d/'core.py').read_text())
