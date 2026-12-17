@@ -34,12 +34,14 @@ function planScan(windows, {expected, anchor=null, knownIds=[], cutoff=null, atT
   const tail=rows.get(ids[ids.length-1])?.review_date??null;
   const newRows=ids.map(id=>rows.get(id)).filter(r=>!known.has(r.id));
   const syncCovered=cutoff!==null&&(complete||tail!==null&&tail<cutoff);
-  const dayCovered=complete||!newRows.some(r=>r.review_date===tail);
+  // Rows saved in a previous partial attempt are known in DB but still need order repair.
+  const pendingHead=found?ids.slice(0,ids.indexOf(anchor)).map(id=>rows.get(id)):[];
+  const dayCovered=complete||![...newRows,...pendingHead].some(r=>r.review_date===tail);
   const ready=(complete||found)&&dayCovered&&(cutoff===null||syncCovered);
   if(!ready)return {code:"SCAN_MORE",ready:false,seen:ids.length,anchorFound:found};
   const selected=ids.map(id=>rows.get(id)).filter(r=>!known.has(r.id)||cutoff!==null&&r.review_date>=cutoff);
   // Send whole verified date groups separately. Sink must compare against DB's full date ID set.
-  const affected=new Set(selected.map(r=>r.review_date)), groups=new Map();
+  const affected=new Set([...selected,...pendingHead].map(r=>r.review_date)), groups=new Map();
   for(const id of ids){
     const d=rows.get(id).review_date;
     if(!affected.has(d)||!complete&&d===tail)continue;
@@ -60,6 +62,9 @@ function selftest(){
  check("preserve_web_order",p.days.length===1&&p.days[0].ids.join(",")===[n.id,a.id,b.id].join(","));
  check("known_order_evidence_separate_from_writes",p.observedRows.length===4&&p.rows.length===1);
  p=planScan([[a,b]],{...options,expected:5});check("no_new_no_write",p.ready&&p.rows.length===0&&p.days.length===0);
+ const retry={...options,knownIds:[n.id,...options.knownIds]};
+ p=planScan([[n,a,b]],retry);check("partial_retry_waits_for_boundary",p.code==="SCAN_MORE");
+ p=planScan([[n,a,b],[b,c]],retry);check("partial_retry_repairs_order",p.ready&&p.rows.length===0&&p.days[0].ids[0]===n.id);
  p=planScan([[n,a,b],[c,d]],options);check("reject_gap",p.reason==="ORDER_GAP");
  p=planScan([[n,a,b],[a,c,b]],options);check("reject_changed_order",p.reason==="ORDER_CHANGED");
  p=planScan([[c,a]],options);check("reject_date_inversion",p.reason==="LATEST_ORDER_UNVERIFIED");
