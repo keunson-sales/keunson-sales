@@ -80,9 +80,9 @@ if(title==='서버 디스크')setMetric('disk',state,desc,cls);
 
 function renderFaultSummary(){
  faultSummary.replaceChildren();faultSummary.hidden=false;
- const bad=liveFaults.filter(x=>x.cls==='nvErr'),warn=liveFaults.filter(x=>x.cls==='nvWarn');
  const v2lost=liveFaults.some(x=>x.title==='쿠팡 V2 연결'&&x.cls==='nvErr');
- const list=[...bad,...warn].filter(x=>!v2lost||!/^쿠팡 (광고|리뷰) V2$/.test(x.title));
+ const grouped=liveFaults.filter(x=>!v2lost||!/^쿠팡 (광고|리뷰) V2$/.test(x.title));
+ const bad=grouped.filter(x=>x.cls==='nvErr'),warn=grouped.filter(x=>x.cls==='nvWarn'),list=[...bad,...warn];
  faultSummary.dataset.tone=bad.length?'nvErr':warn.length?'nvWarn':'nvOk';
  faultSummary.append(n('strong',list.length?'수집·서버 상태 확인 필요 · 오류 '+bad.length+' / 검토 '+warn.length:'수집·서버 연결 정상'));
  if(list.length){for(const x of list){const b=n('button',x.title+' · '+x.state);b.type='button';b.className='secondary';b.style.cssText='display:block;text-align:left;margin:5px 0;color:inherit;white-space:normal';b.onclick=()=>{selectTab(1);x.row.scrollIntoView({block:'center'});};faultSummary.append(b);}}
@@ -96,7 +96,7 @@ function pcConnectionState(stamps,complete=true){
 function v2ConnectionState(p){
  if(!p?.collector_status)return {state:'미구성',cls:'nvMuted'};
  const a=age(p.heartbeat_at),b=age(p.collector_status_at);
- if(a>=25||b>=25)return {state:'통신·상태 보고 중단',cls:'nvErr'};
+ if(a>=15||b>=25)return {state:'통신·상태 보고 중단',cls:'nvErr'};
  if(a>7||b>15)return {state:'보고 갱신 지연',cls:'nvWarn'};
  return {state:'연결 확인',cls:'nvOk'};
 }
