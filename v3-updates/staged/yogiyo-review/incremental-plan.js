@@ -41,7 +41,7 @@ function planScan(windows, {expected, anchor=null, knownIds=[], cutoff=null, atT
   if(!ready)return {code:"SCAN_MORE",ready:false,seen:ids.length,anchorFound:found};
   const selected=ids.map(id=>rows.get(id)).filter(r=>!known.has(r.id)||cutoff!==null&&r.review_date>=cutoff);
   // Send whole verified date groups separately. Sink must compare against DB's full date ID set.
-  const affected=new Set([...selected,...pendingHead].map(r=>r.review_date)), groups=new Map();
+  const affected=new Set((anchor===null&&complete?ids.map(id=>rows.get(id)):[...selected,...pendingHead]).map(r=>r.review_date)), groups=new Map();
   for(const id of ids){
     const d=rows.get(id).review_date;
     if(!affected.has(d)||!complete&&d===tail)continue;
@@ -72,6 +72,7 @@ function selftest(){
  p=planScan([[n,a,b,c,d]],{...options,cutoff:"2026-12-15"});check("sync_needs_boundary",p.code==="SCAN_MORE");
  p=planScan([[n,a,b,c,d],[d,e]],{...options,cutoff:"2026-12-15"});check("sync_recent_three_days",p.ready&&p.syncCovered&&p.rows.length===5&&p.days.length===3);
  p=planScan([[a,b,c,d,e]],{...options,expected:5,anchor:null});check("restart_without_anchor_full_seed",p.ready&&p.rows.length===0&&p.nextAnchor===a.id);
+ check("initial_seed_orders_existing_dates",p.days.length===4);
  p=planScan([[]],{expected:0,atTop:true,knownIds:[a.id]});check("empty_with_db",p.reason==="EMPTY_WITH_EXISTING_DB");
  p=planScan([[]],{expected:0,atTop:true});check("genuine_empty",p.ready&&p.nextAnchor===null);
  p=planScan([[a]],{...options,atTop:false});check("requires_top",p.reason==="INPUT_UNVERIFIED");
