@@ -534,7 +534,7 @@ return {older:older.data.map(r=>r.review_id),recent:recent.data.map(r=>r.review_
  return {'checked':len(recent),'new':result['verified_new'],'changed':result.get('changed',0),'scrolls':scrolls,'db_write':result['db_write']}
 
 
-async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
+async def scan_baemin(engine,cfg,urls,target):
  import re
  from urllib.parse import urlsplit
  targets=('baemin.reviews','baemin.ads') if target=='baemin.watch' else ('baemin.ads','baemin.reviews') if target=='baemin.scan' else (target,)
@@ -693,72 +693,6 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
    log('REVIEW_SYNC_PARTIAL','baemin.reviews',{'reason':code,'trigger':trigger})
    await report_v3_status(engine,'baemin.review_sync','partial',code)
    raise
- # Daily settlement scheduling shares the existing browser and pilot lock.
- # This is a candidate change; validate against the store PC before release.
- from datetime import datetime, timezone, timedelta
- kst=timezone(timedelta(hours=9))
- settlement_poll_at=0
- settlement_state_path=BASE/'settlement-schedule-v1.json'
- async def settlement_tick():
-  nonlocal settlement_poll_at
-  if not (live and target=='baemin.watch' and db_enabled and ad_write) or stopping():return
-  if time.monotonic()<settlement_poll_at:return
-  settlement_poll_at=time.monotonic()+60
-  now=datetime.now(kst)
-  if now.hour<5:return
-  day=(now.date()-timedelta(days=1)).isoformat()
-  key=str(cfg['baemin']['shop_id'])+':'+day
-  try:
-   ledger=json.loads(settlement_state_path.read_text(encoding='utf-8')) if settlement_state_path.exists() else {}
-   if not isinstance(ledger,dict):raise ValueError('invalid ledger')
-   prior=ledger.get(key,{})
-   if prior.get('state') in ('verified','blocked','review'):return
-   if prior.get('attempted_at') and now<datetime.fromisoformat(prior['attempted_at'])+timedelta(hours=1):return
-   if restricted:return
-   # Save intent before accessing the portal: a restart cannot create a rapid retry.
-   def save(state,code):
-    ledger[key]={'state':state,'code':code,'attempted_at':now.isoformat()}
-    # Retain only the recent entries for this installation.
-    if len(ledger)>35:
-     for old_key in sorted(ledger,key=lambda k:ledger[k].get('attempted_at',''))[:-35]:del ledger[old_key]
-    tmp=settlement_state_path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(ledger,ensure_ascii=False),encoding='utf-8')
-    os.replace(tmp,settlement_state_path)
-   save('running','STARTED')
-  except Exception as e:
-   log('SETTLEMENT_SCHEDULE_STATE_ERROR','baemin.settlement',{'day':day,'code':type(e).__name__})
-   return
-  state='error';code='UNEXPECTED_ERROR';count=None
-  try:
-   log('DAILY_SETTLEMENT_STARTED','baemin.settlement',{'day':day})
-   await report_v3_status(engine,'baemin.settlement','running','DAILY_SETTLEMENT_STARTED')
-   result=await auto_yesterday(engine,cfg,day,single_store_confirmed)
-   code=str(result.get('code') or result.get('state') or 'UNVERIFIED')
-   if code=='DB_VERIFIED':
-    state='verified';count=result.get('count')
-   elif code in ('ZERO_ORDERS_REVIEW','IMPORT_REVIEW_REQUIRED','EXISTING_PREVIEW'):
-    state='review'
-  except PilotError as e:
-   code=str(e)
-   if code in ('PORTAL_RESTRICTED','PORTAL_REVIEW_REQUIRED','LOGIN_REQUIRED','ORIGIN_OR_AUTH_REQUIRED','MANAGEMENT_LOGIN_REQUIRED','STORE_UNVERIFIED','SINGLE_STORE_CONFIRM_REQUIRED','STORE_SESSION_CONFIRM_REQUIRED'):
-    state='blocked'
-  except Exception as e:
-   code=type(e).__name__
-  finally:
-   # Only close the order-history tab created for this task.
-   page=engine.pages.pop('baemin.settlement',None)
-   engine.responses.pop('baemin.settlement',None)
-   if page is not None and not page.is_closed():
-    try:await page.close()
-    except Exception:pass
-  if code in ('PORTAL_RESTRICTED','PORTAL_REVIEW_REQUIRED','LOGIN_REQUIRED','ORIGIN_OR_AUTH_REQUIRED','MANAGEMENT_LOGIN_REQUIRED'):
-   state='blocked'
-  try:save(state,code)
-  except Exception as e:log('SETTLEMENT_SCHEDULE_STATE_ERROR','baemin.settlement',{'day':day,'code':type(e).__name__})
-  log('DAILY_SETTLEMENT_RESULT','baemin.settlement',{'day':day,'state':state,'code':code,'count':count})
-  await report_v3_status(engine,'baemin.settlement','ok' if state=='verified' else 'error',code,count)
-  if code in ('PORTAL_RESTRICTED','PORTAL_REVIEW_REQUIRED','LOGIN_REQUIRED','ORIGIN_OR_AUTH_REQUIRED'):
-   raise PilotError(code)
  if live and ops is None:raise PilotError('V3_REVIEW_OPS_REQUIRED')
  if live:log('REVIEW_WATCH_STARTED',target,{'interval_seconds':interval,'reuse_tabs':True,'db_write_enabled':True,'modules':list(targets),'ad_db_write_enabled':ad_write})
  while (live or cycle<cycles) and not stopping():
@@ -766,7 +700,6 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
   started=time.monotonic()
   results=[]
   cycle_db_write=False
-  await settlement_tick()
   for module in targets:
    if stopping():break
    try:
@@ -986,7 +919,6 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
    log('BAEMIN_TABS_IDLE',target,{'next_cycle':cycle+1,'interval_seconds':interval,'open_tabs':len(engine.ctx.pages),'db_write':False})
    while time.monotonic()<deadline and not stopping():
     if restricted:raise PilotError('PORTAL_RESTRICTED')
-    await settlement_tick()
     if bid_enabled and db_page and ops and time.monotonic()>=next_bid_poll:
      next_bid_poll=time.monotonic()+60
      try:await bid_poll()
@@ -1029,7 +961,7 @@ async def run(args):
     await engine.start()
     if args.command=='auto':
      if args.target!='baemin.settlement':
-      await scan_baemin(engine,cfg,urls,args.target,args.single_store_confirmed);return
+      await scan_baemin(engine,cfg,urls,args.target);return
      day=settlement_day(args.date)
      result=await auto_yesterday(engine,cfg,day,args.single_store_confirmed)
      log(result['code'],args.target,result)
