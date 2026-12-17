@@ -6,6 +6,7 @@ import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+from incremental_reader import ScanError
 
 KEY = "yogiyo.reviews"
 URL = "https://ceo.yogiyo.co.kr/reviews"
@@ -18,13 +19,14 @@ class YogiyoReadError(Exception):
     pass
 
 class YogiyoAdapter:
-    def __init__(self, engine, guard, verify_screen, *, enabled=False, clock=time.monotonic, on_snapshot=None):
+    def __init__(self, engine, guard, verify_screen, *, enabled=False, clock=time.monotonic, on_snapshot=None, incremental_reader=None):
         self.engine = engine
         self.guard = guard
         self.verify_screen = verify_screen
         self.enabled = enabled
         self.clock = clock
         self.on_snapshot = on_snapshot
+        self.incremental_reader = incremental_reader
         self.page = None
         self.page_opened_at = None
         self.last_attempt = None
@@ -45,7 +47,7 @@ class YogiyoAdapter:
                 return await self._read()
             except Exception as exc:
                 reason = str(exc)
-                code = reason if isinstance(exc, YogiyoReadError) or reason in BLOCK_CODES else type(exc).__name__
+                code = reason if isinstance(exc, (YogiyoReadError, ScanError)) or reason in BLOCK_CODES else type(exc).__name__
                 if reason in BLOCK_CODES or reason == "HTTP_RESTRICTED":
                     self.blocked = True
                 return {"code": "YOGIYO_BLOCKED" if self.blocked else "YOGIYO_READ_ERROR", "reason": code[:80] if re.fullmatch(r"[A-Z_]{1,80}", code) else type(exc).__name__}
@@ -88,6 +90,12 @@ class YogiyoAdapter:
             raise YogiyoReadError("ID_COVERAGE_UNVERIFIED")
         if not rows and snap["expected"]:
             raise YogiyoReadError("ROWS_NOT_LOADED")
+        if self.incremental_reader is not None:
+            async def verify_guard(page):
+                await self.guard(page, "https://ceo.yogiyo.co.kr")
+                if urlsplit(page.url).path.rstrip("/") != "/reviews":
+                    raise YogiyoReadError("WRONG_SCREEN")
+            return await self.incremental_reader.run(self.page, snap, evidence=evidence, guard=verify_guard)
         complete = len(rows) == snap["expected"]
         now = self.clock()
         sync = self.last_sync is None or now - self.last_sync >= SYNC_INTERVAL
