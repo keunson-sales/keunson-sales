@@ -17,12 +17,13 @@ class YogiyoReadError(Exception):
     pass
 
 class YogiyoAdapter:
-    def __init__(self, engine, guard, verify_screen, *, enabled=False, clock=time.monotonic):
+    def __init__(self, engine, guard, verify_screen, *, enabled=False, clock=time.monotonic, on_snapshot=None):
         self.engine = engine
         self.guard = guard
         self.verify_screen = verify_screen
         self.enabled = enabled
         self.clock = clock
+        self.on_snapshot = on_snapshot
         self.page = None
         self.last_attempt = None
         self.last_sync = None
@@ -73,5 +74,14 @@ class YogiyoAdapter:
             raise YogiyoReadError("ID_COVERAGE_UNVERIFIED")
         if not rows and snap["expected"]:
             raise YogiyoReadError("ROWS_NOT_LOADED")
-        # Deliberately no writes: current parser and full pagination must first be verified.
-        return {"code":"YOGIYO_READ_STAGED","expected":snap["expected"],"detected":len(rows),"complete":len(rows)==snap["expected"],"db_write":False}
+        complete = len(rows) == snap["expected"]
+        now = self.clock()
+        sync = self.last_sync is None or now - self.last_sync >= SYNC_INTERVAL
+        if self.on_snapshot is not None:
+            result = await self.on_snapshot(rows, complete=complete, sync=sync)
+            if not isinstance(result, dict):
+                raise YogiyoReadError("SINK_RESULT_INVALID")
+            if complete and sync and result.get("code") == "YOGIYO_DB_VERIFIED" and result.get("sync_verified") is True:
+                self.last_sync = now
+            return result
+        return {"code":"YOGIYO_READ_STAGED","expected":snap["expected"],"detected":len(rows),"complete":complete,"db_write":False}
