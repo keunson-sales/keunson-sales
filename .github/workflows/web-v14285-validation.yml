@@ -14,3 +14,10 @@ jobs:
           node --check dialog-fit-v14285.js
           node --check gpt-briefing-v14234.js
           node tests/web_v14285_dialog.js
+      - run: |
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -n "$chrome"
+          for width in 390 1024; do
+            "$chrome" --headless --no-sandbox --disable-gpu --run-all-compositor-stages-before-draw --virtual-time-budget=3000 --window-size="$width",800 --dump-dom "file://$PWD/tests/web_v14285_dialog_fixture.html" > /tmp/popup-$width.html
+            grep '<output id="result">PASS_POPUP_BROWSER_LAYOUT</output>' /tmp/popup-$width.html || { grep '<output id="result">' /tmp/popup-$width.html; exit 1; }
+          done
