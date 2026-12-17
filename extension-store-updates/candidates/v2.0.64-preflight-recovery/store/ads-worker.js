@@ -17,10 +17,10 @@ async function ksAdPage(tab,func,args=[]){await pcWindowGuard(tab);const result=
 async function ksPortalPreflight(url){const origin=new URL(url).origin;for(const t of await chrome.tabs.query({url:origin+'/*'})){const r=await chrome.scripting.executeScript({target:{tabId:t.id,frameIds:[0]},func:ksPortalScreen,args:[false]});if(r?.[0]?.result?.ok!==true)throw Error('접근 제한 또는 로그인/로딩 상태 확인 필요');}}
 function ksAdPortalState(){const t=document.body?.innerText||'';if(/10057|과도한 요청|요청이 너무 많|서비스 이용이 일시적으로 제한|접속이 제한|요청 한도|비정상\s*동작|이용이 제한|잠시\s*후 다시 시도|Too Many Requests|Access Denied|Forbidden/i.test(t))return 'PORTAL_RESTRICTED';if(document.querySelector('input[type=password]')||/\/(login|signin|auth)(?:\/|$)/i.test(location.pathname))return 'LOGIN_REQUIRED';if(document.readyState==='loading'||!document.body||!t.trim())return 'PAGE_LOADING';return 'READY';}
 async function ksReadState264(t){
- if(t.discarded||t.status==='loading')return 'PAGE_LOADING';
+ if(t.discarded)return 'PAGE_LOADING';
  let timeout;try{
   const r=await Promise.race([chrome.scripting.executeScript({target:{tabId:t.id,frameIds:[0]},func:ksAdPortalState}),new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),2500);})]);
-  return r?.[0]?.result||'PAGE_LOADING';
+  const state=r?.[0]?.result;return state==='PORTAL_RESTRICTED'||state==='LOGIN_REQUIRED'?state:(t.status==='loading'?'PAGE_LOADING':state||'PAGE_LOADING');
  }catch{return 'PAGE_LOADING';}finally{clearTimeout(timeout);}
 }
 async function ksAdPreflight(url,delay=ksDelay){
@@ -29,8 +29,8 @@ async function ksAdPreflight(url,delay=ksDelay){
   let pending=[];
   for(let n=0;n<4;n++){
    pending=[];
-   for(const t of await chrome.tabs.query({url:origin+'/*'})){
-    const state=await ksReadState264(t);
+   const candidates=await chrome.tabs.query({url:origin+'/*'});
+   for(const {t,state} of await Promise.all(candidates.map(async t=>({t,state:await ksReadState264(t)})))){
     if(state==='PORTAL_RESTRICTED')throw Error('PORTAL_RESTRICTED · 실제 접근 제한 표시 · 직접 정상화 확인 필요');
     if(state==='LOGIN_REQUIRED')throw Error('LOGIN_REQUIRED · 로그인 화면이 열린 쿠팡 탭 확인 필요');
     if(state!=='READY')pending.push(t);
@@ -45,7 +45,7 @@ async function ksAdPreflight(url,delay=ksDelay){
   for(const r of Object.values(owned)){
    const t=await chrome.tabs.get(r.id).catch(()=>null);
    if(!t){await ksReadForget264(r.id);continue;}
-   if(ksReadPath264(t.url)&&!pending.some(x=>x.id===r.id)){
+   if(ksReadPath264(t.url)){
     const state=await ksReadState264(t);
     if(state==='PORTAL_RESTRICTED'||state==='LOGIN_REQUIRED')throw Error(state);
    }
