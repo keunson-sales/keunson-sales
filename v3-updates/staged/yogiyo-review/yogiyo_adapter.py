@@ -1,0 +1,77 @@
+"""Staged Yogiyo review adapter: read-only, explicitly enabled after verification.
+Uses the existing V3 Engine. Never starts or stops the common browser.
+"""
+import asyncio
+import re
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+KEY = "yogiyo.reviews"
+URL = "https://ceo.yogiyo.co.kr/reviews"
+INTERVAL = 600
+SYNC_INTERVAL = 10800
+BLOCK_CODES = {"PORTAL_RESTRICTED", "PORTAL_REVIEW_REQUIRED", "LOGIN_REQUIRED", "ORIGIN_OR_AUTH_REQUIRED"}
+
+class YogiyoReadError(Exception):
+    pass
+
+class YogiyoAdapter:
+    def __init__(self, engine, guard, verify_screen, *, enabled=False, clock=time.monotonic):
+        self.engine = engine
+        self.guard = guard
+        self.verify_screen = verify_screen
+        self.enabled = enabled
+        self.clock = clock
+        self.page = None
+        self.last_attempt = None
+        self.last_sync = None
+        self.blocked = False
+        self.lock = asyncio.Lock()
+        self.source = Path(__file__).with_name("dom-core-legacy.js").read_text(encoding="utf-8")
+
+    async def tick(self):
+        if not self.enabled or self.blocked or self.lock.locked():
+            return {"code": "NOT_ACTIVE"}
+        async with self.lock:
+            now = self.clock()
+            if self.last_attempt is not None and now - self.last_attempt < INTERVAL:
+                return {"code": "NOT_DUE"}
+            self.last_attempt = now
+            try:
+                return await self._read()
+            except Exception as exc:
+                code = str(exc) if isinstance(exc, YogiyoReadError) else type(exc).__name__
+                if str(exc) in BLOCK_CODES or code == "HTTP_RESTRICTED":
+                    self.blocked = True
+                return {"code": "YOGIYO_BLOCKED" if self.blocked else "YOGIYO_READ_ERROR", "reason": code[:80] if re.fullmatch(r"[A-Z_]{1,80}", code) else type(exc).__name__}
+
+    async def _read(self):
+        if self.page is None or self.page.is_closed():
+            self.page = await self.engine.page(KEY, URL)
+            status = self.engine.responses.get(KEY)
+        else:
+            await self.guard(self.page, "https://ceo.yogiyo.co.kr")
+            response = await self.page.reload(wait_until="domcontentloaded", timeout=25000)
+            status = response.status if response else None
+        if status in (403,429):
+            raise YogiyoReadError("HTTP_RESTRICTED")
+        await self.guard(self.page, "https://ceo.yogiyo.co.kr", status)
+        if urlsplit(self.page.url).path.rstrip("/") != "/reviews":
+            raise YogiyoReadError("WRONG_SCREEN")
+        # Must be supplied by a verified current portal adapter; default is not enabled.
+        evidence = await self.verify_screen(self.page)
+        if not all(evidence.get(k) is True for k in ("store_verified","all_reviews","latest_order","at_top")):
+            raise YogiyoReadError("SCREEN_UNVERIFIED")
+        await self.page.evaluate(self.source)
+        snap = await self.page.evaluate("""()=>({expected:KSYogiyoCore.total(),rows:KSYogiyoCore.snapshot()})""")
+        if not isinstance(snap,dict) or type(snap.get("expected")) is not int or not isinstance(snap.get("rows"),list):
+            raise YogiyoReadError("LAYOUT_UNVERIFIED")
+        rows = snap["rows"]
+        ids = [r.get("id") for r in rows]
+        if any(not isinstance(k,str) or not re.fullmatch(r"[0-9]{5,20}",k) for k in ids) or len(set(ids))!=len(ids) or len(ids)>snap["expected"]:
+            raise YogiyoReadError("ID_COVERAGE_UNVERIFIED")
+        if not rows and snap["expected"]:
+            raise YogiyoReadError("ROWS_NOT_LOADED")
+        # Deliberately no writes: current parser and full pagination must first be verified.
+        return {"code":"YOGIYO_READ_STAGED","expected":snap["expected"],"detected":len(rows),"complete":len(rows)==snap["expected"],"db_write":False}
