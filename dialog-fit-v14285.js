@@ -7,10 +7,11 @@ function classify(table){
  const head=table.tHead,rows=Array.from(table.tBodies).flatMap(b=>Array.from(b.rows));
  if(table.querySelector('table')||table.closest('form')||table.querySelector('input,select,textarea,[contenteditable=true]'))return null;
  const header=head?.rows.length===1?Array.from(head.rows[0].cells):!head&&table.rows[0]&&Array.from(table.rows[0].cells).every(c=>c.tagName==='TH')?Array.from(table.rows[0].cells):null;
- if(!header||header.length<2||header.some(c=>c.colSpan!==1||c.rowSpan!==1))return null;
+ if(!header){if(!head&&rows.length&&rows.every(r=>r.cells.length===2&&Array.from(r.cells).every(c=>c.colSpan===1&&c.rowSpan===1)))return {header:[],labels:['',''],body:rows};return null;}
+ if(header.length<2||header.some(c=>c.colSpan!==1||c.rowSpan!==1))return null;
  const labels=header.map(c=>normalize(c.innerText||c.textContent));
  if(labels.some(s=>!s))return null;
- const body=rows.filter(r=>r!==header[0].parentElement);if(!body.length&&table.tFoot?.rows.length)return null;
+ const body=[...rows,...Array.from(table.tFoot?.rows||[])].filter(r=>r!==header[0].parentElement);
  if(body.some(r=>{const cells=Array.from(r.cells);return cells.length!==header.length&&!(cells.length===1&&cells[0].colSpan===header.length)||cells.some(c=>c.rowSpan!==1)||(cells.length===header.length&&cells.some(c=>c.colSpan!==1));}))return null;
  return {header,labels,body};
 }
@@ -29,7 +30,7 @@ function apply(d){
   for(const h of header){h.setAttribute('role','columnheader');h.scope='col';}
   for(const r of body){r.setAttribute('role','row');const cells=Array.from(r.cells);r.classList.toggle('ksDlgMessage285',cells.length!==cols);
     if(cells.length!==cols)continue;
-    cells.forEach((c,i)=>{if(c.dataset.ksDlgLabel285!==labels[i])c.dataset.ksDlgLabel285=labels[i];c.setAttribute('role',c.tagName==='TH'?'rowheader':'cell');});
+    cells.forEach((c,i)=>{if(labels[i]&&c.dataset.ksDlgLabel285!==labels[i])c.dataset.ksDlgLabel285=labels[i];c.setAttribute('role',c.tagName==='TH'?'rowheader':'cell');});
   }
   if(parent!==d&&parent.children.length===1)parent.classList.add('ksDlgTableHost285');
  }
