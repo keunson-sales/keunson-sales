@@ -5,6 +5,7 @@ _snapshot_v128 = {}
 _by_channel_v128 = {}
 _seen_v128 = {}
 _changed_v128 = False
+_dirty_v128 = {}
 def refresh_snapshot_v128(root):
     global _snapshot_v128, _by_channel_v128, _changed_v128
     new = {}; grouped={}
@@ -21,6 +22,10 @@ def refresh_snapshot_v128(root):
                 sig=(st.st_size,st.st_mtime_ns,st.st_ctime_ns)
                 new[path]=sig; bucket[path]=sig
     _changed_v128 = _changed_v128 or new != _snapshot_v128
+    for path,sig in new.items():
+        if _snapshot_v128.get(path)!=sig:_dirty_v128[path]=sig
+    for path in list(_dirty_v128):
+        if path not in new:del _dirty_v128[path]
     _snapshot_v128 = new; _by_channel_v128=grouped
     for seen in _seen_v128.values():
         for path in list(seen):
@@ -35,6 +40,15 @@ def changed_files_v128(root,channel,purpose):
         # A later changed signature is picked up on the next pass.
         seen[path]=sig
 
+def publish_events_v128(root):
+    # Called only after the money scan has committed. Append-only journal is local.
+    if not _dirty_v128:return
+    pending=list(_dirty_v128.items())
+    with sqlite3.connect(root/'db'/'capture.sqlite',timeout=5) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS capture_event_v128 (seq INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL, filename TEXT NOT NULL, signature TEXT NOT NULL, UNIQUE(folder,filename,signature))')
+        db.executemany('INSERT OR IGNORE INTO capture_event_v128(folder,filename,signature) VALUES (?,?,?)',((p.parent.name,p.name,':'.join(str(x) for x in sig)) for p,sig in pending))
+    for path,sig in pending:
+        if _dirty_v128.get(path)==sig:_dirty_v128.pop(path,None)
 def index():
     with sqlite3.connect(ROOT/'db'/'capture.sqlite',timeout=30) as db:
         db.execute('CREATE TABLE IF NOT EXISTS jobs (path TEXT PRIMARY KEY, channel TEXT, sha256 TEXT, bytes INTEGER)')
@@ -362,6 +376,16 @@ def main():
                 try:
                     refresh_snapshot_v128(ROOT)
                     index(); scan_baemin(ROOT,b); scan_coupang(ROOT,c)
+                    publish_events_v128(ROOT)
+                    # Notify before optional CSV/repair work. SQLite journal is authoritative.
+                    if not args.once and _changed_v128:
+                        try:
+                            target=ROOT/'db'/'capture-change-v128'
+                            tmp=target.with_suffix('.tmp')
+                            tmp.write_text(str(time.time_ns()),encoding='ascii')
+                            tmp.replace(target)
+                            _changed_v128=False
+                        except OSError:pass
                     now=time.monotonic()
                     if args.once or now>=recovery_due:
                         recover_baemin_amounts(ROOT,b); recover_baemin_identity_v123(ROOT,b); repair_regions_v127(ROOT,b)
