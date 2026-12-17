@@ -477,6 +477,60 @@ class FastDeliveryV128:
         remaining=deadline-time.monotonic()
         if remaining>0:time.sleep(remaining)
 
+
+def repair_special_saved_v128(runtime,token,store,sent,menu,special_checked):
+    """Reconcile an already corrected server row with the exact local original.
+    Only a verified server match may change a historical local payload.
+    No server write or unverified amount correction here.
+    """
+    if runtime.clock()<getattr(runtime,'special_local_repair_due_v128',0):return 0
+    runtime.special_local_repair_due_v128=runtime.clock()+300
+    path=runtime.root/'db'/'extra_v17.sqlite'
+    if not path.is_file():return 0
+    active=[v for v in runtime.observer.active.values() if v.get('channel')=='special' and v.get('kind')=='menu' and v.get('reason')=='menu_failed' and v.get('order_id') and v.get('ordered_at')]
+    count=0;checks=0
+    with closing(sqlite3.connect(path,timeout=2)) as db:
+        for v in active[:4]:
+            when=dt.datetime.fromisoformat(v['ordered_at']).astimezone(KST)
+            local=when.replace(tzinfo=None).isoformat(sep=' ')
+            row=db.execute("SELECT payload FROM orders WHERE channel='special' AND order_id=? AND ordered_at=?",(v['order_id'],local)).fetchone()
+            if not row:continue
+            old=json.loads(row[0]);day=when.strftime('%Y%m%d')
+            # Limit reads to nearby original receipts, never search unrelated channels.
+            stamps=[day, (when+dt.timedelta(days=1)).strftime('%Y%m%d')]
+            matches=[]
+            for filename,digest in db.execute("SELECT filename,hash FROM processed WHERE channel='special' AND status='saved' AND (filename LIKE ? OR filename LIKE ?) ORDER BY filename LIMIT 300",(stamps[0]+'%',stamps[1]+'%')):
+                if not valid_filename(filename):continue
+                try:
+                    capture=dt.datetime.strptime(filename[:15],'%Y%m%d-%H%M%S')
+                    if not -60<=(capture-when.replace(tzinfo=None)).total_seconds()<=300:continue
+                    raw=read_diag_receipt(runtime.root,'special',digest,filename)
+                    if raw is None:continue
+                    fixed,items=special_delivery_v128(raw)
+                    before,reprint=_parse_extra_before_v128(raw,'special')
+                    if reprint or fixed['order_id']!=v['order_id'] or fixed['ordered_at']!=local or fixed['discount']<=0 or (old!=before and old!=fixed):continue
+                    matches.append((fixed,items))
+                except (OSError,ValueError,UnicodeError,TypeError,IndexError):continue
+            if not matches or any(m!=matches[0] for m in matches):continue
+            fixed,items=matches[0]
+            key=('special',fixed['order_id'],when.isoformat())
+            expected={k:fixed[k] for k in ('kind','gross','discount','paid','tip','delivery_base','delivery_discount','total','discount_known')}
+            expected['items']=items
+            if checks>=2:break
+            checks+=1
+            params=urllib.parse.urlencode(dict(owner_id='eq.'+runtime.owner,channel='eq.'+key[0],order_id='eq.'+key[1],ordered_at='eq.'+key[2],select=','.join(expected),limit=2))
+            actual=runtime.request_fn('/rest/v1/'+TABLE+'?'+params,token=token)
+            if not isinstance(actual,list) or len(actual)!=1 or any(k not in actual[0] or actual[0][k]!=val for k,val in expected.items()):continue
+            with db:
+                updated=db.execute("UPDATE orders SET payload=? WHERE channel='special' AND order_id=? AND ordered_at=? AND payload=?",(json.dumps(fixed,ensure_ascii=False),fixed['order_id'],local,row[0]))
+                if updated.rowcount!=1:continue
+            store.save('order',{key});sent.add(key)
+            store.save('menu',{key});menu.sent.add(key)
+            store.save('special_verified_v121',{key});special_checked.add(key)
+            count+=1
+    if count:print('V1.28 local Special correction verified:',count,flush=True)
+    return count
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--root',default=r'C:\KeunsonCapture'); p.add_argument('--preview',action='store_true'); p.add_argument('--once',action='store_true'); a=p.parse_args(); root=pathlib.Path(a.root)
     if a.preview:
@@ -521,6 +575,9 @@ def main():
             if review_runtime is not None:
                 try:retry_extra_diagnostics(review_runtime)
                 except Exception as e:print('Receipt retry failed:',type(e).__name__,'; sales upload unaffected',flush=True)
+            if review_runtime is not None:
+                try:repair_special_saved_v128(review_runtime,token,store,sent,menu,special_checked)
+                except Exception as e:print('V1.28 Special local repair deferred:',type(e).__name__,flush=True)
             data=list(rows(root)); pending=[r for r in data if not is_live_special121(r) and (r['channel'],r['order_id'],r['ordered_at']) not in sent]
             for i in range(0,len(pending),100):
                 batch=pending[i:i+100]
