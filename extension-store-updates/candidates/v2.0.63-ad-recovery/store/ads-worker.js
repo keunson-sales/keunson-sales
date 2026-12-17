@@ -5,9 +5,12 @@ const KS_AD_OWNED='ks_ad_owned_tab_v263';
 const KS_AD_ROUTE='ks_ad_recovery_route_v263';
 // Retain the same normal portal, same account, same cadence. Never retry access restrictions.
 function ksAdTabFault(e){const s=String(e?.message||e||'');return !/제한|로그인|인증|권한|RESTRICT|LOGIN|AUTH|PERMISSION|FORBIDDEN|ACCESS_DENIED|10057|Too Many Requests|NOTICE|MULTIPLE_STORES|AMBIGUOUS|DATE_ROLLOVER/i.test(s)&&/AD_SUMMARY_NOT_READY|PREPARED_AD_SUMMARY_NOT_READY|BACKGROUND_PAGE_NOT_READY|PREPARED_TAB_UNAVAILABLE|ORDER_BACKGROUND_TAB_ACTIVATED|BACKGROUND_WINDOW_NOT_MINIMIZED|DATE_PRESET_NOT_READY|DATE_APPLY_NOT_READY|TODAY_SUMMARY_OR_SIX_METRICS_UNVERIFIED|No tab with id|Tab was closed|Frame was removed|AD_MENU_UNVERIFIED|PAGE_LOADING/i.test(s);}
+// If a person uses the retained tab, relinquish it; never close their tab later.
+chrome.tabs.onActivated.addListener(info=>{void (async()=>{const r=(await chrome.storage.session.get(KS_AD_OWNED))[KS_AD_OWNED];if(r?.id===info.tabId)await chrome.storage.session.remove(KS_AD_OWNED);})().catch(()=>{});});
 async function ksAdSavedTab(){
  const r=(await chrome.storage.session.get(KS_AD_OWNED))[KS_AD_OWNED];if(!r)return null;
- try{const t=await chrome.tabs.get(r.id);const u=new URL(t.url||'about:blank');if(t.windowId!==r.windowId||t.active||t.discarded||t.status!=='complete'||u.origin!=='https://store.coupangeats.com'||u.pathname!=='/merchant/management/cmg/')throw Error('STALE_OWNED_TAB');
+ try{const t=await chrome.tabs.get(r.id);const u=new URL(t.url||'about:blank');if(t.windowId!==r.windowId||t.active||u.origin!=='https://store.coupangeats.com'||u.pathname!=='/merchant/management/cmg/')throw Error('STALE_OWNED_TAB');
+ if(t.discarded||t.status!=='complete'){await pcCloseOwned({id:r.id,windowId:r.windowId,orderTab:true});throw Error('STALE_OWNED_TAB');}
  const tab={id:r.id,windowId:r.windowId,orderTab:true,activated:false,managedAd:true,expectedOrigin:u.origin,expectedPath:u.pathname};pcOwnedOrder=tab;await pcWindowGuard(tab);return tab;
  }catch{await chrome.storage.session.remove(KS_AD_OWNED);return null;}
 }
@@ -18,6 +21,7 @@ async function ksAdRelease(tab,keep){
  if(tab.managedAd){const current=(await chrome.storage.session.get(KS_AD_OWNED))[KS_AD_OWNED];if(current?.id===tab.id)await chrome.storage.session.remove(KS_AD_OWNED);}
  // Never close a user's linked tab or a tab the user has activated.
  if(tab.activated){pcOwnedOrder=null;return;}
+ if(tab.managedAd){try{const current=await chrome.tabs.get(tab.id),url=new URL(current.url||'about:blank');if(current.active||current.windowId!==tab.windowId||url.origin!=='https://store.coupangeats.com'||url.pathname!=='/merchant/management/cmg/'){pcOwnedOrder=null;return;}}catch{pcOwnedOrder=null;return;}}
  await pcCloseOwned(tab);
 }
 async function ksAdDetachFailedLink(tab){
