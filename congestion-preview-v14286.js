@@ -12,8 +12,8 @@
  * from actual orders; no threshold is asserted as calibrated here.
  * Default weights are relative and normalize to 100. Max rolling-window
  * ratio per metric prevents adding overlapping windows. Main metric uses
- * estimated remaining workload, including carryover. Side metric uses recent
- * preparation load, not confirmed outstanding work. Alert eligibility is
+ * estimated remaining workload, including carryover. Side metric uses the parallel basket schedule,
+ * not summed menu durations. Alert eligibility is
  * only a gate; server-side deduplication, persistence and delivery are not
  * implemented in this module.
  */
@@ -31,9 +31,47 @@ function createCongestionEngine(){
     if(!Number.isInteger(count)||count<0)throw new Error('Invalid main quantity');
     return count===0?0:6+(count-1)*3;
   }
+  // Three independent baskets, 30 seconds between successive batches.
+  // Reserve the nominal menu cycle, including existing handling allowance.
+  // Main weighing/seasoning/packing is a separate serial station.
+  function simulate(orders,nowMs){
+    const baskets=[-Infinity,-Infinity,-Infinity],jobs=[],seen=new Set();
+    let mainFinish=-Infinity;
+    const rows=orders.filter(r=>r.eligible===true).slice().sort((a,b)=>a.atMs-b.atMs||a.key.localeCompare(b.key));
+    for(const r of rows){
+      if(seen.has(r.key)||!Number.isFinite(r.atMs)||r.atMs>nowMs||!Number.isInteger(r.mainQuantity)||r.mainQuantity<0||!Number.isFinite(r.sideWorkMinutes)||r.sideWorkMinutes<0)return null;
+      seen.add(r.key);
+      const batches=Array.isArray(r.sideBatches)?r.sideBatches:[];
+      const extra=Number(r.comboExtraMinutes||0),combos=Number(r.comboCount||0);
+      if(!Number.isFinite(extra)||extra<0||!Number.isInteger(combos)||combos<0||combos>r.mainQuantity||(!combos&&extra!==0))return null;
+      if(batches.some(x=>!Number.isFinite(x.fry)||x.fry<=0||!Number.isFinite(x.finish)||x.finish<0))return null;
+      if(Math.abs(batches.reduce((s,x)=>s+x.fry+x.finish,0)+extra-r.sideWorkMinutes)>1e-6)return null;
+      const tasks=[];
+      for(let i=0;i<r.mainQuantity;i++)tasks.push({kind:'main',cycle:6,extra:i<combos?extra/combos:0});
+      for(const x of batches)tasks.push({kind:'side',cycle:x.fry+x.finish,extra:0});
+      for(const t of tasks){
+        const free=baskets.findIndex(v=>v<=r.atMs);
+        const i=free>=0?free:baskets.indexOf(Math.min(...baskets));
+        const begin=Math.max(r.atMs,baskets[i]),cycleEnd=begin+t.cycle*MIN;
+        // Compute serial main finishing chronologically below, as a later
+        // arriving main job can use another basket and be ready sooner.
+        baskets[i]=cycleEnd+.5*MIN;
+        jobs.push({key:r.key,atMs:r.atMs,basket:i,kind:t.kind,begin,cycleEnd,finish:cycleEnd,extra:t.extra});
+      }
+    }
+    for(const j of jobs.filter(t=>t.kind==='main').sort((a,b)=>a.begin-b.begin)){
+      const ready=j.begin+2.5*MIN;
+      mainFinish=Math.max(mainFinish,ready)+((mainFinish>=ready?3:3.5)+j.extra)*MIN;
+      j.finish=Math.max(j.cycleEnd,mainFinish);
+    }
+    const remaining=list=>Math.max(0,...list.map(t=>(t.finish-nowMs)/MIN));
+    // Do not count a future queued task as presently occupying a basket.
+    const active=new Set(jobs.filter(t=>t.begin<=nowMs&&t.cycleEnd>nowMs).map(t=>t.basket));
+    return {jobs,remainingMinutes:remaining(jobs),mainRemainingMinutes:remaining(jobs.filter(t=>t.kind==='main')),sideRemainingMinutes:remaining(jobs.filter(t=>t.kind==='side')),activeBaskets:active.size,waitingBaskets:jobs.filter(t=>t.begin>nowMs).length,nextBasketMinutes:Math.max(0,(Math.min(...baskets)-nowMs)/MIN)};
+  }
   function calculate({orders=[],nowMs,weights=defaults,thresholds,sourceFresh=false,historyComplete=false}={}){
     if(!Number.isFinite(nowMs))throw new Error('nowMs required');
-    const w=normalizeWeights(weights), invalid=[], seen=new Set(), rows=[];
+    const w=normalizeWeights(weights),invalid=[],seen=new Set(),rows=[];
     for(const r of orders){
       if(r?.eligible===false)continue;
       if(!r||r.eligible!==true||typeof r.key!=='string'||!r.key||!Number.isFinite(r.atMs)||r.atMs>nowMs){invalid.push('invalid-order');continue}
@@ -42,64 +80,27 @@ function createCongestionEngine(){
       if(!Number.isInteger(r.mainQuantity)||r.mainQuantity<0||typeof r.sideWorkMinutes!=='number'||!Number.isFinite(r.sideWorkMinutes)||r.sideWorkMinutes<0||typeof r.paid!=='number'||!Number.isFinite(r.paid)||r.paid<0){invalid.push('incomplete-menu-or-payment');continue}
       rows.push(r);
     }
-    rows.sort((a,b)=>a.atMs-b.atMs||a.key.localeCompare(b.key));
-    function workload(list){
-      let end=-Infinity;
-      for(const r of list){
-        if(!r.mainQuantity)continue;
-        const first=Math.max(r.atMs+6*MIN,end+3*MIN);
-        end=first+(r.mainQuantity-1)*3*MIN;
-      }
-      return Math.max(0,(end-nowMs)/MIN);
-    }
-    const carryover=workload(rows);
+    const schedule=simulate(rows,nowMs);if(!schedule)invalid.push('incomplete-menu-or-payment');
+    const main=schedule?.mainRemainingMinutes??0,side=schedule?.sideRemainingMinutes??0;
     const metrics=Object.fromEntries(windows.map(m=>{
-      const list=rows.filter(r=>r.atMs>nowMs-m*MIN);
-      return [m,{orders:list.length,main:workload(list),mainQuantity:list.reduce((a,r)=>a+r.mainQuantity,0),side:list.reduce((a,r)=>a+r.sideWorkMinutes,0),paid:list.reduce((a,r)=>a+r.paid,0)}];
+      const list=rows.filter(r=>r.atMs>nowMs-m*MIN),recent=(schedule?.jobs||[]).filter(t=>t.atMs>nowMs-m*MIN);
+      const remaining=kind=>Math.max(0,...recent.filter(t=>t.kind===kind).map(t=>(t.finish-nowMs)/MIN));
+      return [m,{orders:list.length,main:remaining('main'),mainQuantity:list.reduce((a,r)=>a+r.mainQuantity,0),side:remaining('side'),paid:list.reduce((a,r)=>a+r.paid,0)}];
     }));
     const reasons=[...new Set(invalid)];
     if(!sourceFresh)reasons.push('source-not-fresh');
     if(!historyComplete)reasons.push('history-incomplete');
     for(const m of windows)for(const k of keys)if(w[k]>0&&!(typeof thresholds?.[m]?.[k]==='number'&&Number.isFinite(thresholds[m][k])&&thresholds[m][k]>0))reasons.push('thresholds-not-calibrated');
-    if(reasons.length)return {weights:w,metrics,mainRemainingMinutes:carryover,score:null,components:null,alertEligible:false,reasons:[...new Set(reasons)]};
+    if(reasons.length)return {weights:w,metrics,mainRemainingMinutes:main,sideRemainingMinutes:side,schedule,score:null,components:null,alertEligible:false,reasons:[...new Set(reasons)]};
     const components=Object.fromEntries(keys.map(k=>{
       if(!w[k])return [k,0];
-      const max=Math.max(...windows.map(m=>100*metrics[m][k]/thresholds[m][k]),k==='main'?100*carryover/thresholds[15].main:0);
-      return [k,Math.min(200,max)];
+      const carry=k==='main'?main:k==='side'?side:0;
+      return [k,Math.min(200,Math.max(...windows.map(m=>100*metrics[m][k]/thresholds[m][k]),carry?100*carry/thresholds[15][k]:0))];
     }));
     const score=keys.reduce((a,k)=>a+w[k]*components[k]/100,0);
-    return {weights:w,metrics,mainRemainingMinutes:carryover,score,components,alertEligible:score>=100,reasons:[]};
+    return {weights:w,metrics,mainRemainingMinutes:main,sideRemainingMinutes:side,schedule,score,components,alertEligible:score>=100,reasons:[]};
   }
-  function estimateCompletion(orders,nowMs){
-    const baskets=[-Infinity,-Infinity,-Infinity],jobs=[],seen=new Set();
-    const rows=orders.filter(r=>r.eligible===true).slice().sort((a,b)=>a.atMs-b.atMs||a.key.localeCompare(b.key));
-    for(const r of rows){
-      if(seen.has(r.key)||!Number.isFinite(r.atMs)||r.atMs>nowMs||!Number.isInteger(r.mainQuantity)||r.mainQuantity<0||!Number.isFinite(r.sideWorkMinutes)||r.sideWorkMinutes<0)return null;
-      seen.add(r.key);
-      const batches=Array.isArray(r.sideBatches)?r.sideBatches:[];
-      const extra=Number(r.comboExtraMinutes||0),combos=Number(r.comboCount||0);
-      if(!Number.isFinite(extra)||extra<0||!Number.isInteger(combos)||combos<0||combos>r.mainQuantity)return null;
-      const tasks=[];
-      for(let i=0;i<r.mainQuantity;i++)tasks.push({fry:2.5,main:true,extra:i<combos?extra/combos:0});
-      for(const x of batches){
-        if(!Number.isFinite(x.fry)||x.fry<=0||!Number.isFinite(x.finish)||x.finish<=0)return null;
-        tasks.push({fry:x.fry,finish:x.finish,main:false});
-      }
-      if(Math.abs(batches.reduce((s,x)=>s+x.fry+x.finish,0)+extra-r.sideWorkMinutes)>1e-6)return null;
-      for(const t of tasks){
-        const i=baskets.indexOf(Math.min(...baskets));
-        const ready=Math.max(r.atMs,baskets[i])+t.fry*MIN;
-        baskets[i]=ready;jobs.push({...t,ready});
-      }
-    }
-    jobs.sort((a,b)=>a.ready-b.ready);
-    let finish=-Infinity;
-    for(const t of jobs){
-      const duration=t.main?(finish>=t.ready?3:3.5)+t.extra:t.finish;
-      finish=Math.max(finish,t.ready)+duration*MIN;
-    }
-    return {remainingMinutes:Math.max(0,(finish-nowMs)/MIN)};
-  }
+  function estimateCompletion(orders,nowMs){return simulate(orders,nowMs);}
   return {defaults,normalizeWeights,mainCompletion,calculate,estimateCompletion};
 }
 const ksCongestionEngine=createCongestionEngine();
@@ -180,7 +181,7 @@ function congestionHealthStatus(h,failed,nowMs){
 const E=window.ksCongestionEngine,A=createPreviewAdapter(),$=id=>document.getElementById(id),db=()=>window.__ksRealtimeClient||window.__ksSharedDb;
 const header=document.querySelector('body>header>.flex'),host=header?.firstElementChild;
 if(!host||!E||$('ksCongestionHeader285'))return;
-const labels={orders:'주문 집중도',main:'닭강정 조리 부담',side:'사이드 조리 부담',paid:'주문 금액'};
+const labels={orders:'주문 집중도',main:'닭강정 조리 부담',side:'사이드 남은 조리 부담',paid:'주문 금액'};
 const thresholds={5:{orders:3,main:12,side:8,paid:59395},10:{orders:5,main:18,side:12,paid:82050},15:{orders:6,main:24,side:16,paid:103550}};
 const el=(t,s)=>{const n=document.createElement(t);if(s!=null)n.textContent=s;return n},button=(s,fn)=>{const b=el('button',s);b.type='button';b.onclick=fn;return b};
 const style=el('style');style.textContent='#ksCongestionHeader285{display:flex;align-items:center;gap:6px;border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ks-text,#17243b)!important;padding:3px 0!important;min-height:22px!important;font-size:11px!important;max-width:100%}#ksCongestionHeader285[hidden]{display:none!important}.ksCgTrack{width:76px;height:6px;border-radius:8px;background:#d1d5db;overflow:hidden;display:inline-block}.ksCgFill{height:100%;display:block;width:0;background:#16a34a;transition:width .2s,background .2s}#ksCongestionDialog285{width:min(92vw,430px);max-height:82dvh;overflow:auto;padding:16px;border:1px solid var(--ks-line,#ddd);border-radius:14px;background:var(--ks-surface,#fff);color:var(--ks-text,#17243b)}#ksCongestionDialog285::backdrop{background:#0006}.ksCgRow{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0}.ksCgRow button{min-height:32px!important;font-size:12px!important;padding:5px 8px!important}.ksCgSlider{width:100%;accent-color:#2563eb}.ksCgNote{font-size:11px;line-height:1.5;color:var(--ks-muted,#64748b)}.ksCgGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px}.ksCgGrid>div{border:1px solid var(--ks-line,#ddd);border-radius:7px;padding:7px 3px}#ksCongestionDialog285 [hidden]{display:none!important}';style.textContent+='#ksCongestionDialog285 .ksCgEta{display:grid;justify-items:center;gap:5px;padding:14px 8px;margin:8px 0 10px;border-radius:10px;background:var(--ks-soft,#f1f5f9);text-align:center}#ksCongestionDialog285 .ksCgEta>span{font-size:14px;font-weight:650}#ksCongestionDialog285 .ksCgEtaValue{font-size:36px;line-height:1.15;letter-spacing:-1px;font-variant-numeric:tabular-nums}#ksCongestionDialog285 .ksCgEta small{font-size:11px;color:var(--ks-muted,#64748b)}#ksCongestionDialog285 .ksCgGrid{gap:4px;font-size:11px}#ksCongestionDialog285 .ksCgGrid>div{min-width:0;padding:5px 2px;line-height:1.25}#ksCongestionDialog285 .ksCgGrid p{font-size:11px;margin:3px 0!important;line-height:1.25}#ksCongestionDialog285 .ksCgGrid small{font-size:9px;white-space:nowrap;letter-spacing:-.35px}#ksCongestionDialog285 .ksCgRecap,#ksCongestionDialog285 .ksCgNote{font-size:11px;margin:7px 0;text-align:center;line-height:1.4}#ksCongestionDialog285>section:not(.ksCgEta){border-top:1px solid var(--ks-line,#ddd);margin-top:10px;padding-top:8px}';style.textContent+=`#ksCongestionDialog285 button{background:transparent!important;color:var(--ks-text,#17243b)!important;border:0!important;box-shadow:none!important;min-width:0!important;width:auto!important;white-space:nowrap!important;border-radius:7px!important;padding:7px 10px!important;cursor:pointer}#ksCongestionDialog285 button:hover,#ksCongestionDialog285 button:active{background:var(--ks-soft,#eef2f7)!important}#ksCongestionDialog285 button:focus-visible{outline:2px solid var(--ks-blue,#2563eb);outline-offset:2px}#ksCongestionDialog285 button:disabled{opacity:.45;cursor:default}#ksCongestionDialog285 .ksCgHead>strong{flex:1;min-width:0}#ksCongestionDialog285 .ksCgMenuRow{display:grid;gap:6px;padding:9px 0;border-bottom:1px solid var(--ks-line,#e5e7eb);min-width:0}#ksCongestionDialog285 .ksCgMenuName{min-width:0;overflow-wrap:anywhere;word-break:keep-all;font-size:13px;font-weight:650}#ksCongestionDialog285 .ksCgMenuControls{display:flex;align-items:center;gap:7px;min-width:0}#ksCongestionDialog285 .ksCgMenuState{flex:1;min-width:0;font-size:11px;color:var(--ks-muted,#64748b)}#ksCongestionDialog285 .ksCgMenuState.is-confirmed{color:#15803d}#ksCongestionDialog285 .ksCgMenuControls input{width:70px!important;min-width:0!important;max-width:80px!important;flex:0 1 70px!important;box-sizing:border-box}#ksCongestionDialog285 .ksCgMenuControls>span:not(.ksCgMenuState),#ksCongestionDialog285 .ksCgMenuControls>button{flex:none}#ksCongestionDialog285{box-sizing:border-box;max-width:calc(100vw - 24px)}`;document.head.append(style);
@@ -200,7 +201,7 @@ d.append(eta,grid,recap,msg,menuSection,settings);settings.append(details,note);
 const inputs={},vals={};
 for(const k of Object.keys(labels)){const row=el('div');row.className='ksCgRow';const l=el('label',labels[k]),v=el('strong'),x=el('input');x.type='range';x.min='0';x.max='100';x.step='1';x.className='ksCgSlider';x.id='ksCgWeight-'+k;l.htmlFor=x.id;row.append(l,v);settings.append(row,x);inputs[k]=x;vals[k]=v;x.oninput=()=>{const next={...weights,[k]:Number(x.value)};if(!Object.values(next).some(Boolean))return render();weights=next;save();saveState.textContent='변경됨 · 가중치 저장을 누르면 모든 기기에 적용';render()};}
 const saveState=el('p','서버 설정 확인 중');saveState.className='ksCgNote';const saveBtn=button('가중치 저장',()=>void saveServer());settings.append(button('추천값 초기화',()=>{weights={...E.defaults};save();render();void saveServer()}),saveBtn,saveState);
-note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 닭강정 첫 6분, 추가 3분 · 치즈스틱·츄로스·만두 3분, 감자 5분, 버팔로 5분10초, 치즈볼 7분, 새우·김규원 세트 8분30초 (준비·계량·포장 여유 포함) · 김말이·소떡 및 동시 조리 용량은 임시 추정 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 배달·키오스크·POS·전화배달 수집 주문 포함, 미수집 주문 제외 가능 · 자동 푸시 미연결 · 가중치 저장 후 다른 기기 새로고침';
+note.textContent='실제 수집 주문만 반영 · 5/10/15분 중 최대 집중도 · 바구니 3개 동시 조리, 바구니 재사용 30초 · 닭강정 첫 6분, 추가 계량·포장 3분 · 치즈스틱·츄로스·만두 3분, 감자 5분, 버팔로 5분10초, 치즈볼 7분, 새우·김규원 세트 8분30초 (준비·계량·포장 여유 포함) · 김말이·소떡 및 동시 조리 용량은 임시 추정 · 주문/금액 기준은 12/3~15 주문서 95백분위 · 조리 기준은 임시값 · 배달·키오스크·POS·전화배달 수집 주문 포함, 미수집 주문 제외 가능 · 자동 푸시 미연결 · 가중치 저장 후 다른 기기 새로고침';
 let channel=null,connected=false,refreshTimer=null,refreshPending=false,owner='',epoch=0,busy=false,weights={...E.defaults},data=null,err='조회 대기',bound=false,prefsBusy=false,prefsReady=false;
 let collectorHealth=null,healthFailed=false,healthBusy=false,healthLastAttempt=0;
 let menuRecords=new Map(),menuListSignature='',menuSaving=false;const menuTable='ks_congestion_menu_times_v1';
@@ -245,18 +246,18 @@ function render(){
  let result=null;if(data){result=E.calculate({orders:data.rows,nowMs:now,weights,thresholds,sourceFresh:fresh,historyComplete:true})}
  const score=result?.score;const color=score==null?'#94a3b8':score>=100?'#dc2626':score>=75?'#f97316':score>=50?'#eab308':'#16a34a';
  fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'확인 필요':Math.round(score)+'%';scoreText.style.color=color;scoreText.title=score==null?(reason||'주문 항목 정보 확인 필요'):'수집된 주문 기준';
- const estimate=fresh&&data.unknown===0?E.estimateCompletion(data.rows,now):null;
+ const estimate=fresh&&data.unknown===0?result?.schedule:null;
  const minutes=estimate?Math.ceil(estimate.remainingMinutes):null;
  etaValue.textContent=minutes==null?'확인 필요':minutes===0?'0분':minutes+'분 남음';
  etaValue.style.color=minutes==null?'#64748b':minutes>=15?'#dc2626':minutes>=8?'#b45309':'#15803d';
- etaSub.textContent=minutes==null?(reason||'주문 항목 정보 확인 필요'):minutes===0?'조리 대기 주문 없음 · 수집 주문 기준 추정':(data?.provisional?'미분류 메뉴 '+data.provisional+'개 · 임시 조리시간 포함':'수집된 주문 기준 · 실제 완료 미확인');
+ etaSub.textContent=minutes==null?(reason||'주문 항목 정보 확인 필요'):minutes===0?'조리 대기 주문 없음 · 수집 주문 기준 추정':(data?.provisional?'미분류 메뉴 '+data.provisional+'개 · 임시 조리시간 포함':'바구니 3개 · 교체 30초 · 실제 완료 미확인');
  const clock=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  msg.textContent=data?(data.latestOrderAt?'최근 주문 '+clock(data.latestOrderAt):'최근 주문 없음')+' · '+(fresh?'수집 정상':reason||'확인 필요'):err;
- recap.textContent=result?'최근 15분 · 닭강정 '+result.metrics[15].mainQuantity+'개 · 사이드 '+result.metrics[15].side.toFixed(1)+'분':'';
+ recap.textContent=result?.schedule?'바구니 '+result.schedule.activeBaskets+'/3개 조리 중 · 투입 대기 '+result.schedule.waitingBaskets+'개 · 사이드 남은 '+result.schedule.sideRemainingMinutes.toFixed(1)+'분':'';
  
  details.replaceChildren();grid.replaceChildren();
  if(result){for(const k of Object.keys(labels)){const r=el('div');r.className='ksCgRow';const n=el('span',labels[k]);const v=el('strong',result.components?Math.round(result.components[k])+'점':'—');r.append(n,v);details.append(r)}
- for(const m of [5,10,15]){const v=result.metrics[m],cell=el('div');cell.append(el('strong',m+'분'),el('p',v.orders+'건'),el('p',format(v.paid)+'원'),el('small','닭 '+v.mainQuantity+'개 · 사이드 '+v.side.toFixed(1)+'분'));grid.append(cell)}
+ for(const m of [5,10,15]){const v=result.metrics[m],cell=el('div');cell.append(el('strong',m+'분'),el('p',v.orders+'건'),el('p',format(v.paid)+'원'),el('small','닭 '+v.mainQuantity+'개 · 사이드 잔여 '+v.side.toFixed(1)+'분'));grid.append(cell)}
  }
 }
 async function session(s){
