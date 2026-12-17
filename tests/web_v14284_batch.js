@@ -7,7 +7,7 @@ const {liveSummarize143,cloudHours263}=vm.runInNewContext(block(src,'function cl
 const day='2026-12-17',iso=s=>day+'T'+s+'+09:00',cut=Date.parse(iso('12:00:00'));
 function cp(time,cum,delta=null,from=null,kind=delta==null?'baseline':delta<0?'correction':delta===0?'unchanged':'increase'){return {platform:'coupang',campaign_key:'1008661',period_type:'day',period_start:day,observed_at:iso(time),interval_start:from?iso(from):null,cumulative_spend:cum,delta_spend:delta,kind,vat_basis:'unknown'}}
 const total=x=>x.bins.reduce((n,b)=>n+(b.spend||0),0),gap=x=>x.bins.reduce((n,b)=>n+(b.gapSpend||0),0);
-let x=liveSummarize143([cp('07:23:15',0),cp('08:55:25',0,0,'07:23:15'),cp('09:05:26',2010,2010,'08:55:25')],day,'coupang',cut,[],true);
+let x=liveSummarize143([cp('07:23:15',0),cp('08:55:25.373',0,0,'07:23:15'),cp('09:05:26.472',2010,2010,'08:55:25.373')],day,'coupang',cut,[],true);
 assert.equal(x.spend,2010);assert.equal(total(x),2010);assert.equal(gap(x),0);assert.equal(x.bins[0].spend,null);assert.equal(x.bins[8].spend,918);assert.equal(x.bins[9].spend,1092);
 x=liveSummarize143([cp('04:00:00',4000),cp('04:10:00',4500,500,'04:00:00')],day,'coupang',cut,[],true);
 assert.equal(total(x),4500);assert.equal(gap(x),4000);assert.equal(x.unallocated,0);assert.equal(x.bins[2].gapSpend,1000);assert.equal(x.bins[2].valid,false);assert.equal(x.bins[4].gapSpend,0);
