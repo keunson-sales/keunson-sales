@@ -1299,7 +1299,7 @@ class IncrementalCaptureReviews:
             CREATE INDEX IF NOT EXISTS review_capture_due ON review_capture_watch(channel,next_check);
             CREATE TABLE IF NOT EXISTS review_extra_seen (channel TEXT PRIMARY KEY);''')
         self.db.execute('CREATE TABLE IF NOT EXISTS review_evidence_sent_v114 (review_key TEXT PRIMARY KEY)')
-        self.db.execute("UPDATE review_capture_watch SET next_check=0 WHERE channel='baemin' AND kind='money'")
+        self.db.execute("UPDATE review_capture_watch SET next_check=0 WHERE channel IN ('baemin','coupang') AND kind='money'")
         self.db.commit()
 
     def _record(self, channel, digest, filename, status):
@@ -1359,7 +1359,8 @@ class IncrementalCaptureReviews:
                             if v['status']=='open':self.store.observe(channel,digest,kind,v['reason'],v['impact'],review_amount(x['gross']),x['order_id'],x['ordered_at'])
                     # A local successful parse is insufficient. Only verified matching server data can close it.
                     notice = channel=='baemin' and kind=='money' and verified_split_notice_v127(self.root,filename,digest)
-                    confirmed = notice or bool(current and current[0] in ('saved','duplicate') and verify_recovery and verify_recovery(channel,digest,filename) is True)
+                    eligible_reorder = channel=='coupang' and kind=='money' and current==('review:amount_mismatch',)
+                    confirmed = notice or bool(current and (current[0] in ('saved','duplicate') or eligible_reorder) and verify_recovery and verify_recovery(channel,digest,filename) is True)
                     if confirmed:
                         self.store.resolve(stable_key(channel,digest,kind),verified=True)
                         with self.db:
@@ -1440,6 +1441,43 @@ from pathlib import Path
 
 
 
+
+def coupang_zero_reorder_v128(raw):
+    """Only identify a zero-payment reorder notice; never infer revenue from it."""
+    if len(raw)>65536:return None
+    try:
+        text=re.sub(r'\x1b[!aEM].|\x1d[!B].|\x1b[@2i]|\x1dV.', '',raw.decode('cp949','strict').replace('\r','')).replace('\x00','')
+        lines=[x.strip() for x in text.splitlines() if x.strip()]
+        if len(lines)<8 or not re.fullmatch(r'coupang\s+eats\s+\[고객용\]',lines[0],re.I):return None
+        if not re.fullmatch(r'-{20,}',lines[1]) or not re.fullmatch(r'[A-Z0-9]{6}',lines[2]):return None
+        if not any(re.match(r'^재주문\s*사유\s*\)',x) for x in lines[3:8]):return None
+        if any(re.match(r'^(?:재출력|재발행|취소|반품|테스트)',x) for x in lines):return None
+        for label in ('주문금액','배달비','카드결제','총결제금액'):
+            hits=[x for x in lines if re.match(r'^'+label+r'\s+',x)]
+            if len(hits)!=1 or not re.fullmatch(label+r'\s+0',hits[0]):return None
+        dates=re.findall(r'^거래일시:\s*(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d)\s*$','\n'.join(lines),re.M)
+        if len(dates)!=1:return None
+        ordered=dt.datetime.fromisoformat(dates[0]).replace(tzinfo=KST).isoformat()
+        return lines[2],ordered
+    except (UnicodeError,ValueError,IndexError):return None
+
+def verify_coupang_reorder_v128(runtime,token,identity):
+    # A zero notice alone never closes a review: require existing linked reorder
+    # and the explicit duplicate-exclusion adjustment for the same owner/order.
+    if runtime.verify_budget<2:return False
+    oid,ordered=identity
+    params=dict(owner_id='eq.'+runtime.owner,channel='eq.coupang',order_id='eq.'+oid,ordered_at='eq.'+ordered,limit=2)
+    runtime.verify_budget-=1
+    actual=runtime.request_fn('/rest/v1/printer_orders_v14?'+urllib.parse.urlencode(dict(params,select='kind,gross,discount,paid,total')),token=token)
+    if not isinstance(actual,list) or len(actual)!=1:return False
+    row=actual[0]
+    m=re.fullmatch(r'쿠팡이츠배달\|재주문:([A-Z0-9]{6})',row.get('kind') or '')
+    if not m or m[1]==oid or not all(type(row.get(k)) is int for k in ('gross','discount','paid','total')):return False
+    if not (row['gross']>0 and row['discount']>=0 and row['paid']==row['gross']-row['discount'] and row['total']==row['paid']):return False
+    runtime.verify_budget-=1
+    adjustments=runtime.request_fn('/rest/v1/printer_adjustments_v16?'+urllib.parse.urlencode(dict(params,select='action,reason')),token=token)
+    return isinstance(adjustments,list) and len(adjustments)==1 and adjustments[0].get('action')=='exclude' and '재주문' in (adjustments[0].get('reason') or '') and '재조리' in (adjustments[0].get('reason') or '')
+
 class ReviewRuntime:
     def __init__(self, root, owner, request_fn, clock=time.monotonic):
         if not owner:
@@ -1482,6 +1520,12 @@ class ReviewRuntime:
                     oid,stamp,_,gross,discount,paid,tip,_=parse_baemin(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,tip=tip)
                 elif channel=='coupang':
+                    identity=coupang_zero_reorder_v128(raw)
+                    if identity is not None:
+                        try:return verify_coupang_reorder_v128(self,token,identity)
+                        except Exception:
+                            self.recovery_retry_at=self.clock()+3600
+                            return False
                     oid,stamp,gross,discount,paid,base,dd,tip,total,_=parse_coupang(raw)
                     expected=dict(gross=gross,discount=discount,paid=paid,delivery_base=base,delivery_discount=dd,tip=tip,total=total)
                 else:
