@@ -729,7 +729,7 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
  settlement_state_path=BASE/'settlement-schedule-v1.json'
  async def settlement_tick():
   nonlocal settlement_poll_at
-  if not (live and target=='baemin.watch' and db_enabled and ad_write) or stopping():return
+  if not (live and target=='baemin.watch' and db_enabled and ad_write and db_page) or stopping():return
   if time.monotonic()<settlement_poll_at:return
   settlement_poll_at=time.monotonic()+60
   now=datetime.now(kst)
@@ -745,7 +745,7 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
    if restricted:return
    # Save intent before accessing the portal: a restart cannot create a rapid retry.
    def save(state,code):
-    ledger[key]={'state':state,'code':code,'attempted_at':now.isoformat()}
+    ledger[key]={'state':state,'code':code,'attempted_at':datetime.now(kst).isoformat()}
     # Retain only the recent entries for this installation.
     if len(ledger)>35:
      for old_key in sorted(ledger,key=lambda k:ledger[k].get('attempted_at',''))[:-35]:del ledger[old_key]
@@ -764,7 +764,7 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
    code=str(result.get('code') or result.get('state') or 'UNVERIFIED')
    if code=='DB_VERIFIED':
     state='verified';count=result.get('count')
-   elif code in ('ZERO_ORDERS_REVIEW','IMPORT_REVIEW_REQUIRED','EXISTING_PREVIEW'):
+   elif code in ('ZERO_ORDERS_REVIEW','IMPORT_REVIEW_REQUIRED','EXISTING_PREVIEW','DB_READ_ERROR','DB_VERIFY_UNCONFIRMED'):
     state='review'
   except PilotError as e:
    code=str(e)
@@ -1008,6 +1008,7 @@ async def scan_baemin(engine,cfg,urls,target,single_store_confirmed=False):
     if not live or type(e).__name__!='TimeoutError':raise
     log('COLLECTION_MODULE_FAILED',module,{'cycle':cycle,'reason':'TIMEOUT','next_regular_cycle':True})
   log('BAEMIN_CYCLE_COMPLETE',target,{'cycle':cycle,'modules':results,'open_tabs':len(engine.ctx.pages),'elapsed_seconds':round(time.monotonic()-started,2),'db_write':cycle_db_write,'reply_sent':False})
+  await settlement_tick()
   if (live or cycle<cycles) and not stopping():
    deadline=started+interval
    log('BAEMIN_TABS_IDLE',target,{'next_cycle':cycle+1,'interval_seconds':interval,'open_tabs':len(engine.ctx.pages),'db_write':False})
