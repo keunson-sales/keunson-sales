@@ -28,6 +28,10 @@ function ratingOf(card){
  if(icons.length>=1&&icons.length<=5){const r=icons.map(e=>e.getBoundingClientRect());if(r.every(x=>x.width<=32&&x.height<=32&&Math.abs(x.top-r[0].top)<=5)&&r.every((x,i)=>!i||x.left>r[i-1].left))return icons.length;}
  return null;
 }
+function photoCount(card){
+ // Confirmed by the owner-provided V1.6.3 structure report. Do not count unrelated images.
+ return [...card.querySelectorAll('img[class*="ReviewItem__Image-"]')].filter(i=>i.getClientRects().length>0).length;
+}
 function parse(card,id,now=new Date()){
  const raw=txt(card),line=raw.split(/\n+/).map(norm).filter(Boolean);const keys=ids(raw);if(keys.length!==1||keys[0]!==id)throw Error('리뷰 ID 범위 불일치');
  const marker=raw.match(/리뷰\s*ID\s*[:：]?\s*\d{5,20}(?!\d)/i);if(!marker)throw Error('리뷰 ID 확인 실패');
@@ -41,10 +45,10 @@ function parse(card,id,now=new Date()){
  const editorOpen=[...card.querySelectorAll('textarea,[contenteditable=true],[role=textbox]')].some(visible);
  const reply_text=owner?owner[2].trim():'';const reply_status=editorOpen?'unknown':owner&&reply_text&&!open.length?'answered':open.length===1&&help&&!owner?'unanswered':'unknown';
  const rating=ratingOf(card);const warnings=[];if(!nick)warnings.push('닉네임');if(!review_date)warnings.push('작성일');if(!rating)warnings.push('별점');if(!menu)warnings.push('주문메뉴');if(!help)warnings.push('본문 경계');if(reply_status==='unknown')warnings.push('답글 상태');
- return {id,platform:'yogiyo',nickname:nick,review_date,menu,rating,review_text,reply_status,reply_text,reply_date:owner?dateOf(owner[1],now):null,photo_count:[...card.querySelectorAll('img')].filter(i=>i.getBoundingClientRect().width>=40&&i.getBoundingClientRect().height>=40).length,warnings};
+ return {id,platform:'yogiyo',nickname:nick,review_date,menu,rating,review_text,reply_status,reply_text,reply_date:owner?dateOf(owner[1],now):null,photo_count:photoCount(card),warnings};
 }
 function total(root=document){const m=txt(root.body||root).match(/전체\s*\(\s*([\d,]+)\s*\)/);return m?Number(m[1].replace(/,/g,'')):null;}
 function snapshot(root=document){return [...cards(root)].map(([id,c])=>parse(c,id));}
 function equivalent(a,b){return norm(a)===norm(b);}
-globalThis.KSYogiyoCore={norm,txt,ids,visible,buttons,cards,dateOf,ratingOf,parse,total,snapshot,equivalent};
+globalThis.KSYogiyoCore={norm,txt,ids,visible,buttons,cards,dateOf,ratingOf,photoCount,parse,total,snapshot,equivalent};
 })();
