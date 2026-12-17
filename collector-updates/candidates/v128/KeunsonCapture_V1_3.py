@@ -2,13 +2,15 @@ import socketserver, threading, sqlite3, pathlib, datetime, uuid, os, hashlib, t
 ROOT=None; CHANNELS=['Baemin','Coupang','Yogiyo','Ddangyo','Special','Naver']
 # V1.28 candidate: one metadata-only snapshot per pass; cache only completed work.
 _snapshot_v128 = {}
+_by_channel_v128 = {}
 _seen_v128 = {}
 _changed_v128 = False
 def refresh_snapshot_v128(root):
-    global _snapshot_v128, _changed_v128
-    new = {}
+    global _snapshot_v128, _by_channel_v128, _changed_v128
+    new = {}; grouped={}
     for channel in CHANNELS:
         folder = root/'spool'/channel
+        bucket=grouped.setdefault(channel,{})
         with os.scandir(folder) as entries:
             for entry in entries:
                 if not entry.name.endswith('.prn') or not entry.is_file(follow_symlinks=False):continue
@@ -16,18 +18,18 @@ def refresh_snapshot_v128(root):
                 except FileNotFoundError:continue
                 if time.time()-st.st_mtime<3:continue
                 path=pathlib.Path(entry.path)
-                new[path]=(st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+                sig=(st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+                new[path]=sig; bucket[path]=sig
     _changed_v128 = _changed_v128 or new != _snapshot_v128
-    _snapshot_v128 = new
+    _snapshot_v128 = new; _by_channel_v128=grouped
     for seen in _seen_v128.values():
         for path in list(seen):
             if path not in new:del seen[path]
 
 def changed_files_v128(root,channel,purpose):
     seen=_seen_v128.setdefault(purpose,{})
-    folder=root/'spool'/channel
-    for path,sig in sorted(_snapshot_v128.items()):
-        if path.parent!=folder or seen.get(path)==sig:continue
+    pending=[(path,sig) for path,sig in _by_channel_v128.get(channel,{}).items() if seen.get(path)!=sig]
+    for path,sig in sorted(pending):
         yield path
         # Generator resumes only after processing succeeded or reached a safe skip.
         # A later changed signature is picked up on the next pass.
@@ -384,6 +386,8 @@ def main():
                     if args.once:
                         print('Baemin:',b.execute('SELECT count(*) FROM orders').fetchone()[0],'Coupang:',c.execute('SELECT count(*) FROM orders').fetchone()[0]); break
                 except (OSError,sqlite3.Error) as e:
+                    # A failed commit or partial scan must never advance the in-memory checkpoint.
+                    _seen_v128.clear()
                     if args.once: raise
                     print('Retry:',type(e).__name__,flush=True)
                 time.sleep(5)
