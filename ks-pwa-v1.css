@@ -1,4 +1,4 @@
-#ksPwaOpen{background:transparent!important;color:inherit!important;border:1px solid currentColor!important;border-radius:8px!important;padding:6px 9px!important;font-size:12px!important;white-space:nowrap;min-height:32px}
+#ksHeaderActions #ksPwaOpen{background:var(--ks-soft,#eef2f7)!important;color:var(--ks-text,#17243b)!important;border:1px solid var(--ks-line,#dce2e9)!important;border-radius:12px!important;padding:0!important;box-shadow:none!important;white-space:nowrap;min-width:44px;min-height:44px}#ksHeaderActions #ksPwaOpen:hover{filter:brightness(.95)}
 #ksPwaDialog{box-sizing:border-box;width:min(94vw,460px);max-height:85dvh;padding:18px;border:1px solid #dce2e9;border-radius:16px;color:#17243b;background:#fff;overflow:auto}
 #ksPwaDialog::backdrop{background:#0f172a66}
 #ksPwaDialog h2{margin:0;font-size:19px}#ksPwaDialog h3{font-size:14px;margin:16px 0 5px}#ksPwaDialog p{font-size:12px;line-height:1.6;margin:7px 0}
