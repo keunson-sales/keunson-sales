@@ -7,10 +7,10 @@ BASE=ROOT/'v3-releases'
 STATE=BASE/'active.json'
 PROFILE=Path(os.environ['LOCALAPPDATA'])/'KeunsonUnifiedV3'/'profiles'/'chromium'
 LOCK=PROFILE.parent.parent/'pilot.lock'
-REV='83d5dba030331d4e49efe16b35c4afad87304bef'
+REV='c96d59049e3fa942bbe4a195a206825061fd8e03'
 URL='https://raw.githubusercontent.com/keunson-sales/keunson-sales/'+REV+'/v3-updates/'
-HASHES={'core.py':'f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525','pilot.py':'6ea3d5d645b70751e4b2bb78442b7f88056f6950658111b94571a1ae622efb88','release_selftest.py':'b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354'}
-TOOLS={'background-v3.py':('tools/background-v3.py','157d456af95cdf9047f7e2354b7282edab9c4528'),'v3-startup-runner.py':('tools/v3-startup-runner.py','a818aecd0ae03f0b6af12530d3b28f250679de34'),'review-ops-v3.py':('engine-releases/53/review_ops.py','8679a0a4bcedfba30f92957317a153b0578c1cd1')}
+HASHES={'core.py':'f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525','pilot.py':'725f59b97f268bee3ed47a41b96bd5a5da5e371ff96a41af6aa88bd6f0a384a8','release_selftest.py':'b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354'}
+TOOLS={'background-v3.py':('tools/background-v3.py','157d456af95cdf9047f7e2354b7282edab9c4528'),'v3-startup-runner.py':('tools/v3-startup-runner.py','5c405fbdfa100443edeb74c3f103d28abdca6dec'),'review-ops-v3.py':('engine-releases/53/review_ops.py','8679a0a4bcedfba30f92957317a153b0578c1cd1')}
 PY=ROOT/'.venv/Scripts/python.exe'
 PYW=ROOT/'.venv/Scripts/pythonw.exe'
 ENV={**os.environ,'KEUNSON_V3_CONFIG':str(ROOT/'config.json'),'PYTHONUTF8':'1','PYTHONDONTWRITEBYTECODE':'1'}
@@ -50,13 +50,16 @@ def stop_watch():
     found=related(rows)
     launch=[r for r in found if ('v3-startup-runner.py' in (r.get('CommandLine') or '').lower() or ('background-v3.py' in (r.get('CommandLine') or '').lower() and '--watch' in (r.get('CommandLine') or '').lower()))]
     if found and not launch:raise RuntimeError('V3_OTHER_TASK_RUNNING_NO_CHANGE')
-    for r in launch:
-        (ROOT/('v3-review-stop-%d.flag'%r['ProcessId'])).touch()
+    flags=[ROOT/('v3-review-stop-%d.flag'%r['ProcessId']) for r in launch]
+    for flag in flags:flag.touch()
     end=time.monotonic()+150
     while time.monotonic()<end:
-        if not related(snapshot()) and not LOCK.exists():return
+        if not related(snapshot()) and not LOCK.exists():
+            for flag in flags:flag.unlink(missing_ok=True)
+            return
         time.sleep(2)
-    raise RuntimeError('V3_STOP_NOT_VERIFIED_NO_INSTALL')
+    for flag in flags:flag.unlink(missing_ok=True)
+    raise RuntimeError('V3_STOP_NOT_VERIFIED_NO_INSTALL; check existing watcher')
 
 def start():
     subprocess.Popen([str(PYW),str(ROOT/'v3-startup-runner.py')],cwd=ROOT,env=ENV,creationflags=0x08000000)
