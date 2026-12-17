@@ -1,0 +1,58 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'store','ads-worker.js'),'utf8');
+const context=vm.createContext({ksTransientRead:s=>/SUMMARY_READY|AD_SUMMARY_NOT_READY|PAGE_LOADING/.test(s)});
+vm.runInContext(source+'\nthis.api={ksAdKstDay,ksAdFirstOfDay,ksAdAssertDay,ksAdRecoverable,ksDuePlatforms,ksCpControl230};',context);
+const f=context.api;
+const before=Date.parse('2026-12-16T14:59:59Z'),after=before+1000;
+assert.equal(f.ksAdKstDay(before),'2026-12-16');
+assert.equal(f.ksAdKstDay(after),'2026-12-17');
+assert.equal(f.ksAdFirstOfDay({observed_at:new Date(before).toISOString()},after),true);
+assert.equal(f.ksAdFirstOfDay({observed_at:new Date(after).toISOString()},after+600000),false);
+assert.equal(f.ksAdFirstOfDay({},after),true);
+assert.throws(()=>f.ksAdAssertDay('2026-12-16',after),/DATE_ROLLOVER/);
+assert.equal(f.ksAdRecoverable('METRIC_READ · TODAY_SUMMARY_OR_SIX_METRICS_UNVERIFIED'),true);
+assert.equal(f.ksAdRecoverable('DATE_ROLLOVER'),true);
+for(const e of ['PORTAL_RESTRICTED','LOGIN_REQUIRED','10057','DEVICE_AUTH_REQUIRED'])assert.equal(f.ksAdRecoverable('SUMMARY_READY · '+e),false);
+assert.equal(f.ksDuePlatforms(['coupang'],{coupang:false},{},600000,after).length,0);
+assert.equal(f.ksDuePlatforms(['coupang'],{coupang:true},{coupang:{at:after,code:'RECOVERY_WAIT'}},600000,after+599999).length,0);
+assert.equal(f.ksDuePlatforms(['coupang'],{coupang:true},{coupang:{at:after,code:'RECOVERY_WAIT'}},600000,after+600000).length,1);
+// Deliberately synthetic DOM, not a live merchant portal integration test.
+const loc={origin:'https://store.coupangeats.com',pathname:'/merchant/management/cmg/',href:'https://store.coupangeats.com/merchant/management/cmg/'};
+const doc={nodeType:9,location:loc,body:{innerText:'광고 성과 요약'},defaultView:{getComputedStyle:()=>({visibility:'visible'})}};
+function element(text='',selectors={}){
+ return {textContent:text,ownerDocument:doc,getClientRects:()=>[{}],getAttribute:()=>null,querySelectorAll:s=>selectors[s]||[],querySelector:s=>(selectors[s]||[])[0]||null};
+}
+let clicks=0,applyClicks=0;
+const today=element('오늘');today.closest=()=>({classList:{contains:()=>true}});today.click=()=>{clicks++};
+const apply=element('적용');apply.click=()=>{applyClicks++};
+const menu=element('',{'.date-range-presets li a':[today],'.date-range-presets li.active a':[today],'.control-buttons button.ant-btn-primary':[apply]});
+const preset=element('오늘:'),date=element('26.12.17');
+const button=element('',{'.preset-name':[preset],'.start-date':[date]});
+const summaryDate=element('2026.12.17');
+const widgets=['주문수','매출','노출수','클릭수','비용','신규 고객'].map(label=>{
+ const w=element('',{'.widget-metric-data':[element('0')]});w.firstElementChild={firstElementChild:{textContent:label}};return w;
+});
+const summary=element('',{'.widget-list-title':[element('광고 성과 요약')],'.widget-list-date':[summaryDate],'.cmgeats-widget':widgets});
+let menuOpen=true;
+doc.querySelectorAll=s=>s==='.cmgeats-widget-list'?[summary]:s==='button.calendar-dropdown-input'?[button]:s==='.date-range-select'&&menuOpen?[menu]:[];
+doc.querySelector=s=>doc.querySelectorAll(s)[0]||null;
+context.document=doc;context.location=loc;
+assert.equal(f.ksCpControl230('today','2026-12-17'),true);
+assert.equal(clicks,1);
+assert.equal(f.ksCpControl230('apply','2026-12-17'),true);
+assert.equal(applyClicks,1);
+assert.equal(f.ksCpControl230('read','2026-12-17'),null);
+menuOpen=false;
+const zero=f.ksCpControl230('read','2026-12-17');
+assert.equal(Object.keys(zero).length,6);
+assert.ok(Object.values(zero).every(n=>n===0));
+summaryDate.textContent='2026.12.16';
+assert.equal(f.ksCpControl230('read','2026-12-17'),null);
+summaryDate.textContent='2026.12.17';
+date.textContent='26.12.16';
+assert.equal(f.ksCpControl230('read','2026-12-17'),null);
+console.log('KST rollover and synthetic ad controls: PASS');
