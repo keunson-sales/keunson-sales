@@ -17,7 +17,7 @@ PROFILE = BASE / "profiles" / "chromium"
 STATUS = ROOT / "v3-startup-status.json"
 LOG = ROOT / "v3-startup.log"
 ARGS = ["--target", "baemin.watch", "--watch", "--ad-write", "--bid-write"]
-EXPECTED = {"generation":53,"core.py":"f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525","pilot.py":"6ea3d5d645b70751e4b2bb78442b7f88056f6950658111b94571a1ae622efb88","release_selftest.py":"b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354"}
+EXPECTED = {"generation":53,"core.py":"f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525","pilot.py":"725f59b97f268bee3ed47a41b96bd5a5da5e371ff96a41af6aa88bd6f0a384a8","release_selftest.py":"b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354"}
 ADAPTER_HASH = "4de0a2f746bc0320dca9aa46904c0c39438397d563f7334c4995659b32fb9a59"
 
 def status(code, **extra):
