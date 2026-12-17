@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>table{width:100%;min-width:690px;border-collapse:collapse}th,td{padding:10px;white-space:nowrap}dialog{width:min(92vw,550px);padding:16px;overflow:auto}</style><link rel="stylesheet" href="../dialog-fit-v14285.css"></head><body><dialog class="ksGptMonth285" id="month"><div class="ksGptMonthHead285"><h3>GPT 월 예상매출 변화 이력</h3><button>닫기</button></div><table><thead><tr><th>예측일</th><th>월 예상 매출</th></tr></thead><tbody><tr><td>2026-12-17</td><td>75,441,250원</td></tr></tbody></table></dialog><dialog id="wide"><table><thead><tr><th>날짜</th><th>매출</th><th>정산</th><th>인건비</th><th>운영비</th><th>손익</th></tr></thead><tbody><tr><td>2026-12-17</td><td>75,441,250원</td><td>48,678,902원</td><td>8,000,000원</td><td>2,000,000원</td><td>1,234,567원</td></tr></tbody></table></dialog><dialog id="form"><table><tr><th>항목</th><th>금액</th></tr><tr><td>원가</td><td><input value="35000"></td></tr></table></dialog><output id="result">PENDING</output><script src="../dialog-fit-v14285.js"></script><script>
+(async()=>{
+const wait=()=>new Promise(r=>setTimeout(r,150));
+const ok=(v,m)=>{if(!v)throw Error(m)};
+try{
+const m=document.getElementById('month');m.showModal();await wait();let t=m.querySelector('table'),cell=t.rows[1].cells[1];
+ok(t.classList.contains('ksDlgFit285'),'month fit');ok(m.scrollWidth<=m.clientWidth+1,'month scroll '+m.scrollWidth+'/'+m.clientWidth);ok(cell.getBoundingClientRect().right<=m.getBoundingClientRect().right,'amount visible');m.close();
+const d=document.getElementById('wide');d.showModal();await wait();t=d.querySelector('table');ok(t.classList.contains('ksDlgStack285'),'wide stack');ok(d.scrollWidth<=d.clientWidth+1,'wide scroll '+d.scrollWidth+'/'+d.clientWidth);ok(t.rows[1].cells[5].dataset.ksDlgLabel285==='손익','label preserved');d.close();
+const f=document.getElementById('form');f.showModal();await wait();ok(!f.querySelector('table').classList.contains('ksDlgStack285'),'input protected');f.close();
+document.getElementById('result').textContent='PASS_POPUP_BROWSER_LAYOUT';
+}catch(e){document.getElementById('result').textContent='FAIL: '+e.message;}
+})();
+</script></body></html>
