@@ -10,7 +10,7 @@ function classify(table){
  if(!header||header.length<2||header.some(c=>c.colSpan!==1||c.rowSpan!==1))return null;
  const labels=header.map(c=>normalize(c.innerText||c.textContent));
  if(labels.some(s=>!s))return null;
- const body=rows.filter(r=>r!==header[0].parentElement);
+ const body=rows.filter(r=>r!==header[0].parentElement);if(!body.length&&table.tFoot?.rows.length)return null;
  if(body.some(r=>{const cells=Array.from(r.cells);return cells.length!==header.length&&!(cells.length===1&&cells[0].colSpan===header.length)||cells.some(c=>c.rowSpan!==1)||(cells.length===header.length&&cells.some(c=>c.colSpan!==1));}))return null;
  return {header,labels,body};
 }
@@ -37,7 +37,7 @@ function apply(d){
 function queue(d){if(!d||!d.open)return;pending.add(d);if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;const batch=[...pending];pending.clear();batch.forEach(apply);});}}
 const ro=typeof ResizeObserver==='function'?new ResizeObserver(entries=>entries.forEach(e=>queue(e.target))):null;
 function inspect(n){if(n.nodeType!==1)return;if(n.matches('dialog[open]'))queue(n);n.querySelectorAll('dialog[open]').forEach(queue);}
-const mo=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){if(r.target.open)queue(r.target);else if(ro) {ro.unobserve(r.target);observed.delete(r.target);}continue;}const d=r.target.nodeType===1?r.target.closest('dialog[open]'):null;if(d)queue(d);for(const n of r.addedNodes)inspect(n);}});
+const mo=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){if(r.target.tagName!=='DIALOG')continue;if(r.target.open)queue(r.target);else if(ro) {ro.unobserve(r.target);observed.delete(r.target);}continue;}const d=r.target.nodeType===1?r.target.closest('dialog[open]'):null;if(d)queue(d);for(const n of r.addedNodes)inspect(n);}});
 mo.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
 document.querySelectorAll('dialog[open]').forEach(queue);
 window.addEventListener('resize',()=>document.querySelectorAll('dialog[open]').forEach(queue),{passive:true});
