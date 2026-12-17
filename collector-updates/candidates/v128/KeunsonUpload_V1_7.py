@@ -351,6 +351,7 @@ class FastDeliveryV128:
         self.more=False
     def high(self):
         path=self.root/'db'/'capture.sqlite'
+        if not path.is_file():return None
         try:
             with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capture_event_v128'").fetchone():return 0
@@ -417,8 +418,9 @@ class FastDeliveryV128:
                     parsed=scan(self.root,only={(folder,filename)})
                     if len(parsed)!=1:continue
                     row=normalize_special121(parsed[0])
-                    oid,stamp,gross=receipt_identity(raw,ch)
-                    if (row['order_id'],row['ordered_at'],row['gross'])!=(oid,stamp,gross):continue
+                    evidence,reprint=parse_extra(raw,ch)
+                    latest=p.stat()
+                    if reprint or (latest.st_size,latest.st_mtime_ns,latest.st_ctime_ns)!=(st.st_size,st.st_mtime_ns,st.st_ctime_ns) or normalize_special121(evidence)!=row:continue
                 if row is None:continue
                 key=self.key(row)
                 if key in sent or key[2][:10]<'2026-12-01':continue
