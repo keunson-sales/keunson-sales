@@ -11,6 +11,7 @@ KEY = "yogiyo.reviews"
 URL = "https://ceo.yogiyo.co.kr/reviews"
 INTERVAL = 600
 SYNC_INTERVAL = 10800
+PAGE_MAX_AGE = 3600
 BLOCK_CODES = {"PORTAL_RESTRICTED", "PORTAL_REVIEW_REQUIRED", "LOGIN_REQUIRED", "ORIGIN_OR_AUTH_REQUIRED"}
 
 class YogiyoReadError(Exception):
@@ -25,6 +26,7 @@ class YogiyoAdapter:
         self.clock = clock
         self.on_snapshot = on_snapshot
         self.page = None
+        self.page_opened_at = None
         self.last_attempt = None
         self.last_sync = None
         self.blocked = False
@@ -42,17 +44,29 @@ class YogiyoAdapter:
             try:
                 return await self._read()
             except Exception as exc:
-                code = str(exc) if isinstance(exc, YogiyoReadError) else type(exc).__name__
-                if str(exc) in BLOCK_CODES or code == "HTTP_RESTRICTED":
+                reason = str(exc)
+                code = reason if isinstance(exc, YogiyoReadError) or reason in BLOCK_CODES else type(exc).__name__
+                if reason in BLOCK_CODES or reason == "HTTP_RESTRICTED":
                     self.blocked = True
                 return {"code": "YOGIYO_BLOCKED" if self.blocked else "YOGIYO_READ_ERROR", "reason": code[:80] if re.fullmatch(r"[A-Z_]{1,80}", code) else type(exc).__name__}
 
     async def _read(self):
+        # Called only inside the adapter lock: never interrupts a read or its sink.
+        # Guard before recycling so a restriction/login notice is not discarded.
+        if self.page is not None and not self.page.is_closed():
+            await self.guard(self.page, "https://ceo.yogiyo.co.kr")
+            if self.page_opened_at is not None and self.clock() - self.page_opened_at >= PAGE_MAX_AGE:
+                # Close only the owned Yogiyo page, not the persistent context.
+                # Engine.page() replaces its closed cached page on the next call.
+                await self.page.close()
+                self.page = None
+                self.page_opened_at = None
         if self.page is None or self.page.is_closed():
+            opened_at = self.clock()
             self.page = await self.engine.page(KEY, URL)
+            self.page_opened_at = opened_at
             status = self.engine.responses.get(KEY)
         else:
-            await self.guard(self.page, "https://ceo.yogiyo.co.kr")
             response = await self.page.reload(wait_until="domcontentloaded", timeout=25000)
             status = response.status if response else None
         if status in (403,429):
