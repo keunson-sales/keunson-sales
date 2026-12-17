@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const groups=[["매출",[["sales_goal","매출 목표 달성"],["sales_drop","매출 급감"],["daily_report","일일 경영실적"]]],["리뷰",[["low_review","3점 이하 리뷰"],["rating_change","평균 별점 변경"],["reply_result","답글 등록 결과"],["new_review","일반 신규 리뷰"]]],["운영",[["ad_anomaly","광고 효율 이상"],["inventory_low","재고 부족"],["operation_schedule","납부 및 운영 일정"],["weather_alert","물류 기상특보"]]],["시스템",[["pc_offline","매장 PC 연결 끊김"],["collection_failure","자동수집 실패"],["update_result","업데이트 결과"]]]];
+const groups=[["매출",[["sales_goal","매출 목표 달성 (GPT 최초 예상 기준)"],["sales_drop","매출 급감"],["daily_report","일일 경영실적"]]],["리뷰",[["low_review","3점 이하 리뷰"],["rating_change","평균 별점 변경 (저장 리뷰)"],["reply_result","답글 등록 결과"],["new_review","일반 신규 리뷰"]]],["운영",[["ad_anomaly","광고 효율 이상"],["inventory_low","재고 부족"],["operation_schedule","납부 및 운영 일정"],["weather_alert","물류 기상 위험 (예보)"]]],["시스템",[["pc_offline","매장 PC 연결 끊김"],["collection_failure","자동수집 실패"],["update_result","업데이트 결과 (정상 보고 기준)"]]]];
 const defaults=Object.freeze({"sales_goal":true,"sales_drop":true,"daily_report":true,"low_review":true,"rating_change":true,"reply_result":true,"ad_anomaly":true,"inventory_low":true,"operation_schedule":true,"weather_alert":true,"pc_offline":true,"collection_failure":true,"new_review":false,"update_result":false,"quiet_hours":true});
 const $=id=>document.getElementById(id);
 let owner=null,dialog=null,registration=null,installPrompt=null,busy=false;
@@ -13,7 +13,7 @@ function status(t){if($('ksPwaStatus'))$('ksPwaStatus').textContent=t;}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function button(label,fn,cls='secondary'){const n=node('button',label,cls);n.type='button';n.addEventListener('click',fn);return n;}
 
-const liveKinds=new Set(["low_review","new_review","reply_result","operation_schedule","pc_offline","collection_failure","quiet_hours"]);
+const liveKinds=new Set([...groups.flatMap(g=>g[1].map(x=>x[0])),"quiet_hours"]);
 let remoteKey=null,remoteRegistered=false,remoteOwner=null,remoteEpoch=0,saveQueue=Promise.resolve();
 function deviceId(){
  const k="ks-pwa-device-v1:"+owner;let id=localStorage.getItem(k);
@@ -39,18 +39,21 @@ function decodeKey(k){return Uint8Array.from(atob(k.replace(/-/g,"+").replace(/_
 function listStatus(t){const n=$("ksPwaListStatus");if(n)n.textContent=t;}
 function noticeRoute(body='',tag='',kind=''){
  const x=String(body)+' '+String(tag)+' '+String(kind);
- if(/리뷰|답글|댓글|review|reply/i.test(x)&&!/수집|collect/i.test(x)){
+ if(['pc_offline','collection_failure','update_result'].includes(kind)||/v2:incident:|v2:update\.|collect:|pc:|매장 PC|수집 상태|수집 장애|정상 복구|업데이트 결과/i.test(x))return 'server';
+ if(kind==='inventory_low'||/v2:inventory\.|실사 재고|재고 부족/i.test(x))return 'inventory';
+ if(kind==='weather_alert'||/v2:weather\.|물류.*(?:예보|기상|위험)/i.test(x))return 'weather';
+ if(['sales_goal','sales_drop'].includes(kind)||/v2:sales\.|혼잡|매출 목표|매출 급감|매출 감소 확인|sales_goal|sales_drop|congestion/i.test(x))return 'live';
+ if(['daily_report','operation_schedule'].includes(kind)||/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
+ if(kind==='ad_anomaly'||/v2:ad\.|광고 효율|ad_anomaly/i.test(x))return 'ads';
+ if(['low_review','new_review','reply_result','rating_change'].includes(kind)||/리뷰|답글|댓글|review|reply|별점/i.test(x)){
   if(/배민|baemin/i.test(x))return 'baemin';
   if(/쿠팡|coupang/i.test(x))return 'coupang';
   if(/요기요|yogiyo/i.test(x))return 'yogiyo';
   return 'reviews';
  }
- if(/혼잡|매출 목표|매출 급감|sales_goal|sales_drop|congestion/i.test(x))return 'live';
- if(/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
- if(/광고 효율|ad_anomaly/i.test(x))return 'ads';
  return 'notifications';
 }
-const routeNames=new Set(['baemin','coupang','yogiyo','reviews','live','home','ads','notifications']);
+const routeNames=new Set(['baemin','coupang','yogiyo','reviews','live','home','ads','server','inventory','weather','notifications']);
 let routePending=null,routeRunning=false;
 function requestNoticeRoute(value){
  routePending=routeNames.has(value)?value:'notifications';
@@ -63,7 +66,7 @@ async function consumeNoticeRoute(){
   if(!await checkOwner()||!isSignedIn()){routePending=null;return;}
   const r=routePending;routePending=null;
   const sub={baemin:'cpBaemin',coupang:'cpCoupang',yogiyo:'ygTab',reviews:'rhTab'}[r];
-  const main=sub?'review':r==='live'?'realtime':r==='home'?'home':r==='ads'?'sales':null;
+  const main=sub?'review':r==='live'?'realtime':r==='home'?'home':r==='ads'?'sales':r==='server'?'files':r==='inventory'?'purchase':r==='weather'?'ai':null;
   const tab=main&&document.querySelector('[data-main-tab="'+main+'"]');
   if(!tab||(sub&&!$(sub)?.onclick)){await open();return}
   if(dialog?.open)dialog.close();
@@ -71,6 +74,8 @@ async function consumeNoticeRoute(){
   if(sub){$(sub).click();if(r==='baemin')$('rvReload')?.click();}
   if(r==='ads')Array.from(document.querySelectorAll('.ks1493nav button')).find(b=>b.textContent.trim()==='광고분석')?.click();
   window.scrollTo(0,0);
+  if(r==='inventory'){document.querySelector('#invTabs251 [data-inv-mode="stock"]')?.click();$('ksInv251')?.scrollIntoView({block:'start'});}
+  if(r==='weather')$('ksLogisticsBrief217')?.scrollIntoView({block:'start'});
  }catch{routePending=null;await open()}finally{routeRunning=false;if(routePending&&isSignedIn())void consumeNoticeRoute();}
 }
 
@@ -172,7 +177,7 @@ async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isS
  if(!dialog){dialog=node('dialog');dialog.id='ksPwaDialog';document.body.append(dialog);}
  dialog.replaceChildren();
  const header=node('div',undefined,'ksPwaHeader');header.append(node('h2','알림'),button('닫기',()=>dialog.close()));dialog.append(header);
- dialog.append(node('p','원격 알림 2차: 네이버 상태 보고 연동. 리뷰·답글·운영 일정·수집 장애부터 발송하며 나머지는 준비 중입니다.','ksPwaNotice'));
+ dialog.append(node('p','원격 알림 3차: 매출·리뷰·운영·시스템 14개 항목 연동. 확인된 자료만 발송하며 서버 상태·복구 알림을 제공합니다.','ksPwaNotice'));
  dialog.append(node('p',standalone()?'홈 화면 앱으로 실행 중':'아이폰: Safari 공유 → 홈 화면에 추가 → 앱으로 열기.'));
  const actions=node('div',undefined,'ksPwaButtons');
  if(installPrompt)actions.append(button('앱 설치',async()=>{const p=installPrompt;installPrompt=null;if(p)await p.prompt();}));
@@ -186,7 +191,7 @@ async function open(){if(!isSignedIn())return;const u=await checkOwner();if(!isS
  const worker=node("p","네이버 발송 작업 확인 중");worker.id="ksPwaWorker";dialog.append(worker);
  const p=node('p','설정은 기기별로 저장됩니다. 원격 알림 연결 시 서버에도 반영합니다.');p.id='ksPwaStatus';p.setAttribute('role','status');dialog.append(p);
  const prefs=readSettings();for(const [title,items]of groups){dialog.append(node('h3',title));for(const [k,label]of items)dialog.append(line(k,label,prefs));}
- dialog.append(node('h3','야간 설정'),line('quiet_hours','00:00~07:00 일반 알림 제한',prefs),node('p','일반 알림은 07시 이후 발송합니다. 1시간 이상 PC 통신 중단 등 긴급 장애는 야간에도 발송합니다.'));
+ dialog.append(node('h3','야간 설정'),line('quiet_hours','00:00~07:00 일반 알림 제한',prefs),node('p','일반 알림은 07시 이후 발송합니다. 수집 장애·PC 통신 중단·복구 등 시스템 긴급 알림은 야간에도 발송합니다.'));
  const settings=node('section');settings.id='ksPwaSettingsPanel';
  while(header.nextSibling)settings.append(header.nextSibling);
  const tabs=node('div',undefined,'ksPwaButtons');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','알림 화면 선택');
