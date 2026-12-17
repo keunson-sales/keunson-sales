@@ -46,7 +46,7 @@ function planScan(windows, {expected, anchor=null, knownIds=[], cutoff=null, atT
     if(!groups.has(d))groups.set(d,[]);
     groups.get(d).push(id);
   }
-  return {code:"SCAN_READY",ready:true,complete,syncCovered,seen:ids.length,newCount:newRows.length,rows:selected,days:[...groups].map(([day,ids])=>({day,ids})),nextAnchor:ids[0]??null};
+  return {code:"SCAN_READY",ready:true,complete,syncCovered,seen:ids.length,newCount:newRows.length,rows:selected,observedRows:ids.map(id=>rows.get(id)),days:[...groups].map(([day,ids])=>({day,ids})),nextAnchor:ids[0]??null};
 }
 
 function selftest(){
@@ -58,6 +58,7 @@ function selftest(){
  let p=planScan([[n,a,b]],options);check("wait_for_day_boundary",p.code==="SCAN_MORE");
  p=planScan([[n,a,b],[b,c]],options);check("incremental_stop",p.ready&&p.rows.length===1&&p.rows[0].id===n.id&&p.nextAnchor===n.id);
  check("preserve_web_order",p.days.length===1&&p.days[0].ids.join(",")===[n.id,a.id,b.id].join(","));
+ check("known_order_evidence_separate_from_writes",p.observedRows.length===4&&p.rows.length===1);
  p=planScan([[a,b]],{...options,expected:5});check("no_new_no_write",p.ready&&p.rows.length===0&&p.days.length===0);
  p=planScan([[n,a,b],[c,d]],options);check("reject_gap",p.reason==="ORDER_GAP");
  p=planScan([[n,a,b],[a,c,b]],options);check("reject_changed_order",p.reason==="ORDER_CHANGED");
