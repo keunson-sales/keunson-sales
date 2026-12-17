@@ -35,7 +35,7 @@ function apply(d){
   if(parent!==d&&parent.children.length===1)parent.classList.add('ksDlgTableHost285');
  }
 }
-function queue(d){if(!d||!d.open)return;pending.add(d);if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;const batch=[...pending];pending.clear();batch.forEach(apply);});}}
+function queue(d){if(!d||!d.open)return;pending.add(d);if(!scheduled){scheduled=true;setTimeout(()=>{scheduled=false;const batch=[...pending];pending.clear();batch.forEach(apply);},0);}}
 const ro=typeof ResizeObserver==='function'?new ResizeObserver(entries=>entries.forEach(e=>queue(e.target))):null;
 function inspect(n){if(n.nodeType!==1)return;if(n.matches('dialog[open]'))queue(n);n.querySelectorAll('dialog[open]').forEach(queue);}
 const mo=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){if(r.target.tagName!=='DIALOG')continue;if(r.target.open)queue(r.target);else if(ro) {ro.unobserve(r.target);observed.delete(r.target);}continue;}const d=r.target.nodeType===1?r.target.closest('dialog[open]'):null;if(d)queue(d);for(const n of r.addedNodes)inspect(n);}});
