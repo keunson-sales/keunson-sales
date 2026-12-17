@@ -2222,20 +2222,14 @@ def ddangyo_inclusive_items_v128(raw,gross):
             m=re.fullmatch(r'(.+?)\s{2,}(\d{1,3})\s{2,}('+_V128_PRICE+r')',l)
             if m:
                 current=[m[1]];records.append(dict(parts=current,q=int(m[2]),printed=receipt_num_v128(m[3]),raw_opts=[]))
-            elif current is not None and not re.search(r'\s{2,}[+-]?\s*\d[\d,]*
-    try:main()
-    except KeyboardInterrupt:pass
-,l):current.append(l)
+            elif current is not None and not re.search(r'\s{2,}[+-]?\s*\d[\d,]*$',l):current.append(l)
             else:raise ValueError('continuation')
     items=[]
     for r in records:
         if r['q']!=1:raise ValueError('unverified quantity')
         base=[];opts=[]
         for parts in r['raw_opts']:
-            s=receipt_name_v128(' '.join(parts));m=re.search(r'\(\s*\+?\s*('+_V128_PRICE+r')\s*원\s*\)
-    try:main()
-    except KeyboardInterrupt:pass
-,s)
+            s=receipt_name_v128(' '.join(parts));m=re.search(r'\(\s*\+?\s*('+_V128_PRICE+r')\s*원\s*\)$',s)
             a=receipt_num_v128(m[1]) if m else 0
             label=receipt_name_v128(s[:m.start()]) if m else s
             if re.fullmatch(r'기본(?:\(.*\))?',label):
@@ -2253,14 +2247,8 @@ def special_delivery_v128(raw):
     if re.sub(r'\s+','',head)!='영수증(배달-배달특급)':raise ValueError('not special delivery')
     if any(re.match(r'^\s*(?:재\s*출\s*력|재\s*발\s*행|취\s*소|반\s*품|테\s*스\s*트)',x) for x in lines):raise ValueError('not original')
     h,e=menu_block_v128(lines)
-    ids=re.findall(r'^\s*주\s*문\s*NO\s*[:：]\s*(\d{15,25})\s*
-    try:main()
-    except KeyboardInterrupt:pass
-,'\n'.join(lines[:h]),re.M|re.I)
-    times=re.findall(r'^\s*주\s*문\s*시\s*간\s*[:：]\s*(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d)\s*
-    try:main()
-    except KeyboardInterrupt:pass
-,'\n'.join(lines[:h]),re.M)
+    ids=re.findall(r'^\s*주\s*문\s*NO\s*[:：]\s*(\d{15,25})\s*$','\n'.join(lines[:h]),re.M|re.I)
+    times=re.findall(r'^\s*주\s*문\s*시\s*간\s*[:：]\s*(20\d\d-\d\d-\d\d \d\d:\d\d:\d\d)\s*$','\n'.join(lines[:h]),re.M)
     if len(ids)!=1 or len(times)!=1:raise ValueError('identity')
     items=[];last=None;group=None;waiting=False
     for l in lines[h+2:e]:
@@ -2279,10 +2267,7 @@ def special_delivery_v128(raw):
             else:
                 if waiting:raise ValueError('empty group')
                 last=dict(name=receipt_name_v128(label),quantity=q,amount=a,options=[]);items.append(last);group=None
-        elif last is not None and not re.search(r'\s{2,}\d+\s*
-    try:main()
-    except KeyboardInterrupt:pass
-,l.rstrip()):last['name']=receipt_name_v128(last['name']+' '+s)
+        elif last is not None and not re.search(r'\s{2,}\d+\s*$',l.rstrip()):last['name']=receipt_name_v128(last['name']+' '+s)
         else:raise ValueError('continuation')
     if not items or waiting or len(items)>100 or sum(len(x['options']) for x in items)>300:raise ValueError('empty items')
     gross=sum(x['amount']+sum(o['amount'] for o in x['options']) for x in items);amounts={}
