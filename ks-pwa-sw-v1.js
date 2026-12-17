@@ -4,15 +4,18 @@ self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 function noticeRoute(body='',tag='',kind=''){
  const x=String(body)+' '+String(tag)+' '+String(kind);
- if(/리뷰|답글|댓글|review|reply/i.test(x)&&!/수집|collect/i.test(x)){
+ if(['pc_offline','collection_failure','update_result'].includes(kind)||/v2:incident:|v2:update\.|collect:|pc:|매장 PC|수집 상태|수집 장애|정상 복구|업데이트 결과/i.test(x))return 'server';
+ if(kind==='inventory_low'||/v2:inventory\.|실사 재고|재고 부족/i.test(x))return 'inventory';
+ if(kind==='weather_alert'||/v2:weather\.|물류.*(?:예보|기상|위험)/i.test(x))return 'weather';
+ if(['sales_goal','sales_drop'].includes(kind)||/v2:sales\.|혼잡|매출 목표|매출 급감|매출 감소 확인|sales_goal|sales_drop|congestion/i.test(x))return 'live';
+ if(['daily_report','operation_schedule'].includes(kind)||/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
+ if(kind==='ad_anomaly'||/v2:ad\.|광고 효율|ad_anomaly/i.test(x))return 'ads';
+ if(['low_review','new_review','reply_result','rating_change'].includes(kind)||/리뷰|답글|댓글|review|reply|별점/i.test(x)){
   if(/배민|baemin/i.test(x))return 'baemin';
   if(/쿠팡|coupang/i.test(x))return 'coupang';
   if(/요기요|yogiyo/i.test(x))return 'yogiyo';
   return 'reviews';
  }
- if(/혼잡|매출 목표|매출 급감|sales_goal|sales_drop|congestion/i.test(x))return 'live';
- if(/임대료|수도계량기|납부|schedule:|operation_schedule|경영실적|daily_report/i.test(x))return 'home';
- if(/광고 효율|ad_anomaly/i.test(x))return 'ads';
  return 'notifications';
 }
 self.addEventListener('push',e=>{
