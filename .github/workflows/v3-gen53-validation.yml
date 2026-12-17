@@ -1,0 +1,39 @@
+name: V3 Gen53 offline validation
+on:
+  push:
+    branches: [v3-settlement-schedule-20261217]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          python3 - <<'PY'
+          import ast, hashlib, json, pathlib, datetime, unittest
+          root=pathlib.Path('v3-updates')
+          m=json.loads((root/'engine-manifest.json').read_text())
+          assert m['generation']==53
+          d=root/'engine-releases/53'
+          for name,sha in m['files'].items():
+              data=(d/name).read_bytes()
+              assert hashlib.sha256(data).hexdigest()==sha, name
+          for path in list(d.glob('*.py'))+[root/'tools/background-v3.py',root/'tools/v3-startup-runner.py']:
+              compile(path.read_bytes(),str(path),'exec')
+          assert (d/'review_ops.py').read_bytes()==(root/'engine-releases/52/review_ops.py').read_bytes()
+          tree=ast.parse((d/'core.py').read_text())
+          nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('scheduled_settlement_day','bid_tab_needed')]
+          assert len(nodes)==2
+          ns={'timezone':datetime.timezone}
+          exec(compile(ast.Module(body=nodes,type_ignores=[]),'core.py','exec'),ns)
+          tree=ast.parse((d/'release_selftest.py').read_text())
+          tests=[n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=='DailyTaskPolicyTests']
+          assert len(tests)==1
+          ns.update(unittest=unittest,datetime=datetime.datetime,timezone=datetime.timezone,timedelta=datetime.timedelta)
+          exec(compile(ast.Module(body=tests,type_ignores=[]),'release_selftest.py','exec'),ns)
+          result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ns['DailyTaskPolicyTests']))
+          assert result.wasSuccessful()
+          print('GEN53_OFFLINE_VALIDATED')
+          PY
