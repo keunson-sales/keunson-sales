@@ -75,6 +75,7 @@ async function consumeNoticeRoute(){
   if(r==='ads')Array.from(document.querySelectorAll('.ks1493nav button')).find(b=>b.textContent.trim()==='광고분석')?.click();
   window.scrollTo(0,0);
   if(r==='inventory'){document.querySelector('#invTabs251 [data-inv-mode="stock"]')?.click();$('ksInv251')?.scrollIntoView({block:'start'});}
+  if(r==='server'){document.querySelectorAll('#ksNaverWorkspace273 .nvTabs button')[1]?.click();$('ksNaverWorkspace273')?.scrollIntoView({block:'start'});}
   if(r==='weather')$('ksLogisticsBrief217')?.scrollIntoView({block:'start'});
  }catch{routePending=null;await open()}finally{routeRunning=false;if(routePending&&isSignedIn())void consumeNoticeRoute();}
 }
