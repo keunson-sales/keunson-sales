@@ -1,0 +1,122 @@
+"""Gen53 manual installer: stage, test, gracefully stop, activate, start. No portal calls in preflight."""
+import os, sys, json, hashlib, shutil, subprocess, time, urllib.request, tempfile
+from pathlib import Path
+
+ROOT=Path(r"C:\KeunsonUnifiedV3\keunson-v3-pilot")
+BASE=ROOT/'v3-releases'
+STATE=BASE/'active.json'
+PROFILE=Path(os.environ['LOCALAPPDATA'])/'KeunsonUnifiedV3'/'profiles'/'chromium'
+LOCK=PROFILE.parent.parent/'pilot.lock'
+REV='83d5dba030331d4e49efe16b35c4afad87304bef'
+URL='https://raw.githubusercontent.com/keunson-sales/keunson-sales/'+REV+'/v3-updates/'
+HASHES={'core.py':'f12e4d0b7edc724ea1e3deed6e215ac387e5039672c098e0b1121f9896c4c525','pilot.py':'6ea3d5d645b70751e4b2bb78442b7f88056f6950658111b94571a1ae622efb88','release_selftest.py':'b51026fddd8eed8a1e524dc18dadb99ff090f0eb8b29b082f4458c730379d354'}
+TOOLS={'background-v3.py':('tools/background-v3.py','157d456af95cdf9047f7e2354b7282edab9c4528'),'v3-startup-runner.py':('tools/v3-startup-runner.py','a818aecd0ae03f0b6af12530d3b28f250679de34'),'review-ops-v3.py':('engine-releases/53/review_ops.py','8679a0a4bcedfba30f92957317a153b0578c1cd1')}
+PY=ROOT/'.venv/Scripts/python.exe'
+PYW=ROOT/'.venv/Scripts/pythonw.exe'
+ENV={**os.environ,'KEUNSON_V3_CONFIG':str(ROOT/'config.json'),'PYTHONUTF8':'1','PYTHONDONTWRITEBYTECODE':'1'}
+# Do not allow a proxy/redirect to substitute bytes; all files are pinned.
+def download(path,expected,git=False):
+    with urllib.request.urlopen(urllib.request.Request(URL+path,headers={'User-Agent':'KeunsonGen53Installer','Cache-Control':'no-cache'}),timeout=30) as r:
+        data=r.read(1000001)
+    if len(data)>1000000:raise RuntimeError('FILE_LIMIT: '+path)
+    actual=hashlib.sha1(('blob %d\0'%len(data)).encode()+data).hexdigest() if git else hashlib.sha256(data).hexdigest()
+    if actual!=expected:raise RuntimeError('HASH_MISMATCH: '+path)
+    compile(data,path,'exec')
+    return data
+
+def atomic(path,data):
+    temp=path.with_name(path.name+'.gen53-new')
+    temp.write_bytes(data)
+    os.replace(temp,path)
+
+def snapshot():
+    ps=r"""$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $r=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(chrome|chromium|python|pythonw)(\.exe)?$'} | Select-Object ProcessId,ParentProcessId,Name,CommandLine); ConvertTo-Json -InputObject $r -Compress -Depth 3"""
+    r=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',ps],capture_output=True,timeout=25,check=True)
+    rows=json.loads(r.stdout.decode('utf-8-sig'))
+    if not isinstance(rows,list):raise RuntimeError('PROCESS_CHECK_FAILED')
+    return rows
+
+def related(rows):
+    found=[]
+    for row in rows:
+        if row['ProcessId']==os.getpid():continue
+        c=(row.get('CommandLine') or '').lower()
+        if str(PROFILE).lower() in c or (str(ROOT).lower() in c and any(s in c for s in ('v3-startup-runner.py','background-v3.py','supervisor.py','pilot.py'))):
+            found.append(row)
+    return found
+
+def stop_watch():
+    rows=snapshot()
+    found=related(rows)
+    launch=[r for r in found if ('v3-startup-runner.py' in (r.get('CommandLine') or '').lower() or ('background-v3.py' in (r.get('CommandLine') or '').lower() and '--watch' in (r.get('CommandLine') or '').lower()))]
+    if found and not launch:raise RuntimeError('V3_OTHER_TASK_RUNNING_NO_CHANGE')
+    for r in launch:
+        (ROOT/('v3-review-stop-%d.flag'%r['ProcessId'])).touch()
+    end=time.monotonic()+150
+    while time.monotonic()<end:
+        if not related(snapshot()) and not LOCK.exists():return
+        time.sleep(2)
+    raise RuntimeError('V3_STOP_NOT_VERIFIED_NO_INSTALL')
+
+def start():
+    subprocess.Popen([str(PYW),str(ROOT/'v3-startup-runner.py')],cwd=ROOT,env=ENV,creationflags=0x08000000)
+
+def preflight(stage):
+    for p in stage.rglob('*.py'):compile(p.read_bytes(),str(p),'exec')
+    for args in (['release_selftest.py'],['pilot.py','status']):
+        e={**ENV,'KEUNSON_V3_REVIEW_OPS':str(stage/'review_ops.py')}
+        r=subprocess.run([str(PY),*args],cwd=stage,env=e,capture_output=True,timeout=90)
+        print(r.stdout.decode('utf-8',errors='replace'),flush=True)
+        if r.returncode:
+            print(r.stderr.decode('utf-8',errors='replace'),flush=True)
+            raise RuntimeError('SELFTEST_FAILED: '+args[0])
+        if args[0]=='pilot.py':
+            status=json.loads(r.stdout.decode('utf-8'))
+            if status.get('version')!='0.3.53-task-tabs-schedule':raise RuntimeError('VERSION_UNVERIFIED')
+
+def main():
+    if Path.cwd()!=ROOT or not PY.is_file() or not PYW.is_file():raise RuntimeError('V3_ROOT_OR_PYTHON_MISSING')
+    old=json.loads(STATE.read_text(encoding='utf-8-sig'))
+    if old.get('generation')!=52 or 53 in old.get('rejected',[]):raise RuntimeError('GEN52_REQUIRED_OR_GEN53_REJECTED')
+    if (BASE/'53').exists():raise RuntimeError('GEN53_DIRECTORY_EXISTS_NO_CHANGE')
+    if not all((ROOT/n).is_file() for n in TOOLS):raise RuntimeError('EXISTING_TOOL_MISSING')
+    backup=ROOT/('backup-gen52-'+time.strftime('%Y%m%d-%H%M%S'))
+    activated=False
+    with tempfile.TemporaryDirectory(prefix='stage-gen53-',dir=BASE) as tmp:
+        stage=Path(tmp)/'release'
+        shutil.copytree(BASE/'52',stage,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+        for name,sha in HASHES.items():
+            (stage/name).write_bytes(download('engine-releases/53/'+name,sha))
+        payload={name:download(path,sha,True) for name,(path,sha) in TOOLS.items()}
+        (stage/'review_ops.py').write_bytes(payload['review-ops-v3.py'])
+        preflight(stage)
+        print('GEN53_PREFLIGHT_PASSED',flush=True)
+        backup.mkdir()
+        for name in TOOLS:shutil.copy2(ROOT/name,backup/name)
+        shutil.copy2(STATE,backup/'active.json')
+        # Existing collector is stopped only after the candidate passes all local tests.
+        stop_watch()
+        print('GEN52_STOPPED_VERIFIED',flush=True)
+        try:
+            if json.loads(STATE.read_text(encoding='utf-8-sig'))!=old:raise RuntimeError('ACTIVE_STATE_CHANGED')
+            stage.rename(BASE/'53')
+            for name,data in payload.items():atomic(ROOT/name,data)
+            atomic(STATE,json.dumps({'generation':53,'previous':52,'rejected':old.get('rejected',[])}).encode())
+            activated=True
+            start()
+        except Exception:
+            # Only rollback activation/install errors, not merchant login/access or uncertain writes.
+            for name in TOOLS:atomic(ROOT/name,(backup/name).read_bytes())
+            atomic(STATE,(backup/'active.json').read_bytes())
+            start()
+            raise
+    if activated:
+        print('GEN53_INSTALL_COMPLETE_START_REQUESTED',flush=True)
+        print('BACKUP='+str(backup),flush=True)
+        print('Check v3-startup-status.json and live DB report before calling the update successful.',flush=True)
+
+if __name__=='__main__':
+    try:main()
+    except Exception as e:
+        print('GEN53_INSTALL_FAILED: '+str(e),flush=True)
+        sys.exit(1)
