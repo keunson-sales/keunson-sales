@@ -52,7 +52,7 @@ globalThis.KSYogiyoCore={norm,txt,ids,visible,buttons,cards,dateOf,ratingOf,pars
 
 const report=()=>{
  const norm=s=>String(s??'').replace(/\s+/g,' ').trim();
- const compact=s=>norm(s).replace(/\s/g,'');
+ const compact=s=>norm(s).replace(/[\s\-–]/g,'');
  const store=compact('큰손닭강정 권선점');
  const body=document.body;
  const visible=e=>e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
@@ -70,6 +70,11 @@ const report=()=>{
   return {count:matches.length,active:matches.filter(active).length,tags:[...new Set(matches.map(e=>e.tagName.toLowerCase()))],roles:[...new Set(matches.map(e=>e.getAttribute('role')).filter(x=>['button','tab','radio','option','combobox'].includes(x)))]};
  }
  const storeNodes=[...document.querySelectorAll('header *,nav *,[role=banner] *,button,[role=button],[role=combobox]')].filter(e=>visible(e)&&compact(text(e))===store);
+ const storeIdentityCandidates=[...document.querySelectorAll('button,[role=button],[role=combobox],header *,nav *,aside *')].filter(e=>visible(e)&&compact(text(e)).includes(store)&&/\bID\.?\s*1521681\b/.test(text(e)));
+ const ranges=[...new Set(bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[])];
+ const lifetime=bodyText.match(/(?:^|\n)\s*리뷰\s+([\d,]+)\s*(?:\n|$)/);
+ const unanswered=bodyText.match(/미답변\s*\(\s*([\d,]+)\s*\)/);
+ const editorCount=[...document.querySelectorAll('textarea,[contenteditable=true],[role=textbox]')].filter(visible).length;
  const cards=[...KSYogiyoCore.cards().values()];
  const scrolls=new Set();
  for(const c of cards.slice(0,8)){
@@ -85,7 +90,7 @@ const report=()=>{
    for(const w of row.warnings)warnings[w]=(warnings[w]||0)+1;
   }catch{errors++;}
  }
- return {code:'MANUAL_SCREEN_PROBE',store_exact_control_count:storeNodes.length,all_tab:controlSummary(/^전체(?:\s*\([\d,]+\))?$/),latest:controlSummary(/^(최신순|최근순|최신\s*리뷰순)$/),dialog_count:[...document.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')].filter(visible).length,total:KSYogiyoCore.total(),cards:cards.length,parsed,parse_errors:errors,warnings,scroll_candidates:[...scrolls].slice(0,10).map(e=>({root:e===document.scrollingElement,tag:e.tagName.toLowerCase(),top:Math.round(e.scrollTop),height:Math.round(e.clientHeight),scrollHeight:Math.round(e.scrollHeight)})),db_write:false,network_requests:false};
+ return {code:'MANUAL_SCREEN_PROBE',store_exact_control_count:storeNodes.length,store_identity_candidate_count:storeIdentityCandidates.length,date_range_candidates:ranges.slice(0,5),lifetime_count:lifetime?Number(lifetime[1].replace(/,/g,'')):null,unanswered_count:unanswered?Number(unanswered[1].replace(/,/g,'')):null,visible_editor_count:editorCount,all_tab:controlSummary(/^전체(?:\s*\([\d,]+\))?$/),latest:controlSummary(/^(최신순|최근순|최신\s*리뷰순)$/),dialog_count:[...document.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')].filter(visible).length,total:KSYogiyoCore.total(),cards:cards.length,parsed,parse_errors:errors,warnings,scroll_candidates:[...scrolls].slice(0,10).map(e=>({root:e===document.scrollingElement,tag:e.tagName.toLowerCase(),top:Math.round(e.scrollTop),height:Math.round(e.clientHeight),scrollHeight:Math.round(e.scrollHeight)})),db_write:false,network_requests:false};
 };
 return report();
 
