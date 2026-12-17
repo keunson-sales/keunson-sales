@@ -68,19 +68,19 @@ def main():
     if not (root/"supervisor.py").is_file():
         raise SystemExit("Run from the V3 pilot directory.")
     active=json.loads((root/"v3-releases"/"active.json").read_text(encoding="utf-8"))
-    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52) or (active.get("generation")==22 and args.target!="baemin.settlement"):
+    if active.get("generation") not in (22,23,24,25,26,27,28,29,30,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53) or (active.get("generation")==22 and args.target!="baemin.settlement"):
         raise SystemExit("Install the supported V3 generation.")
-    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52))):raise SystemExit("Install Gen35 for combined watch.")
-    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52):raise SystemExit("Install Gen37 first.")
+    if args.watch and (active.get("generation") not in (34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53) or (args.target=="baemin.watch" and active.get("generation") not in (35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53))):raise SystemExit("Install Gen35 for combined watch.")
+    if args.ad_write and active.get("generation") not in (37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53):raise SystemExit("Install Gen37 first.")
     os.environ.pop("KEUNSON_V3_REVIEW_OPS",None)
-    if active.get("generation") in (43,44,45,46,47,48,49,50,51,52):
+    if active.get("generation") in (43,44,45,46,47,48,49,50,51,52,53):
         import hashlib
         adapter=root/"review-ops-v3.py"
-        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2",47:"9edb03065d6e809580d18c1abb13defc20e64c5fce65f0d3d47ec4c1e33ed10b",48:"6267656ea18873a1350796e0ebb3feba214a85e0f777967d27cd82d4086f8173",49:"f247983ddc8d97ee1f0791cf04c27632c0246d6e5703e03e0c17bea7b06f82dd",50:"00028cecbb8398faccdebffb0828b7ef45511b7028b6cf895e51fc9708a83f89",51:"551bd46db1b531d4e0efa84366328c87d5e2e758d98fca195add88396f72bc98",52:"4de0a2f746bc0320dca9aa46904c0c39438397d563f7334c4995659b32fb9a59"}[active["generation"]]:
+        if not adapter.is_file() or hashlib.sha256(adapter.read_bytes()).hexdigest()!={43:"c505d85e9f71b397514d3824274125440019750552e472701308a59dc94b238b",44:"69d4f08fdf3114a09f2fcbf06bb7a5fbd8e2fbf40b747a389ff5b214999a40c0",45:"3b89174b3485e54cc41c4085597ab391b1c0ac7661f5ae3acfb4e61f51e0d54a",46:"04e3e2ddc67e136a2fcfe7092c02e2c45f53cc26490f4ce3edfb89e86bcd77a2",47:"9edb03065d6e809580d18c1abb13defc20e64c5fce65f0d3d47ec4c1e33ed10b",48:"6267656ea18873a1350796e0ebb3feba214a85e0f777967d27cd82d4086f8173",49:"f247983ddc8d97ee1f0791cf04c27632c0246d6e5703e03e0c17bea7b06f82dd",50:"00028cecbb8398faccdebffb0828b7ef45511b7028b6cf895e51fc9708a83f89",51:"551bd46db1b531d4e0efa84366328c87d5e2e758d98fca195add88396f72bc98",52:"4de0a2f746bc0320dca9aa46904c0c39438397d563f7334c4995659b32fb9a59",53:"4de0a2f746bc0320dca9aa46904c0c39438397d563f7334c4995659b32fb9a59"}[active["generation"]]:
             raise SystemExit("Install the matching verified review-ops-v3.py first.")
         compile(adapter.read_bytes(),str(adapter),"exec")
         os.environ["KEUNSON_V3_REVIEW_OPS"]=str(adapter)
-    if args.bid_write and active.get("generation") not in (50,51,52):raise SystemExit("Install Gen50 first.")
+    if args.bid_write and active.get("generation") not in (50,51,52,53):raise SystemExit("Install Gen50 first.")
     os.environ["KEUNSON_V3_BID_WRITE"]="1" if args.bid_write else "0"
     name="KeunsonV3Test_"+str(os.getpid())
     stop_file=root/("v3-review-stop-"+str(os.getpid())+".flag")
