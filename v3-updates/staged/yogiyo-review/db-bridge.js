@@ -20,7 +20,7 @@ function prepare(rows, {sync=false, complete=false}={}) {
 async function save(db, rows, days, opts={}) {
  if(opts.liveVerified!==true)throw Error('LIVE_VERIFICATION_REQUIRED');
  const payload=prepare(rows,opts);
- if(!Array.isArray(days)||days.length>31)throw Error('ORDER_INVALID');
+ if(!Array.isArray(days)||days.length>1000)throw Error('ORDER_INVALID');
  // Date-order evidence contains known IDs too, without resubmitting their review bodies.
  const observed=opts.observedRows===undefined?rows:opts.observedRows;
  if(!Array.isArray(observed)||observed.length>1000)throw Error('OBSERVED_ROWS_INVALID');
@@ -61,10 +61,11 @@ async function save(db, rows, days, opts={}) {
   }
  }
  let order={saved:0,skipped:0};
- if(days.length){
-  const {data,error}=await db.rpc('ks_yogiyo_save_order_v3',{p_days:days});
-  if(error||!Number.isInteger(data?.saved)||!Number.isInteger(data?.skipped)||data.saved<0||data.skipped<0||data.saved+data.skipped!==days.length)throw Error('ORDER_SAVE_UNVERIFIED');
-  order=data;
+ for(let i=0;i<days.length;i+=31){
+  const batch=days.slice(i,i+31);
+  const {data,error}=await db.rpc('ks_yogiyo_save_order_v3',{p_days:batch});
+  if(error||!Number.isInteger(data?.saved)||!Number.isInteger(data?.skipped)||data.saved<0||data.skipped<0||data.saved+data.skipped!==batch.length)throw Error('ORDER_SAVE_UNVERIFIED');
+  order.saved+=data.saved;order.skipped+=data.skipped;
  }
  const partial=order.skipped>0||unresolved>0;
  return {code:partial?'YOGIYO_DB_PARTIAL':'YOGIYO_DB_VERIFIED',checked:payload.length,changed,order,unresolved,sync_verified:!partial&&opts.sync===true&&(opts.complete===true||opts.syncCovered===true)};
