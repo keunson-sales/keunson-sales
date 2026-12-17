@@ -1,0 +1,16 @@
+name: Web V14.285 popup validation
+on:
+  push:
+    branches: [web-v14285-dialog-fit-20261217]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          node --check dialog-fit-v14285.js
+          node --check gpt-briefing-v14234.js
+          node tests/web_v14285_dialog.js
