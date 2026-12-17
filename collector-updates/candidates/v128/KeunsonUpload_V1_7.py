@@ -339,6 +339,142 @@ def sync_special_orders121(data,owner,token,request_fn,store,sent,checked,retry,
     if count:print('Special server verified:',count,flush=True)
     return count
 
+
+# V1.28 candidate: process only committed capture events between full 5-minute audits.
+# No additional process, network polling, or POS query in the fast path.
+class FastDeliveryV128:
+    def __init__(self,root):
+        self.root=root
+        self.cursor=0
+        self.marker=root/'db'/'capture-change-v128'
+        self.last_marker=None
+        self.more=False
+    def high(self):
+        path=self.root/'db'/'capture.sqlite'
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capture_event_v128'").fetchone():return 0
+                return db.execute('SELECT coalesce(max(seq),0) FROM capture_event_v128').fetchone()[0]
+        except (OSError,sqlite3.Error):return None
+    def mark(self):
+        try:
+            st=self.marker.stat()
+            return (st.st_mtime_ns,st.st_size)
+        except OSError:return None
+    def events(self,limit=32):
+        path=self.root/'db'/'capture.sqlite'
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            return db.execute('SELECT seq,folder,filename,signature FROM capture_event_v128 WHERE seq>? ORDER BY seq LIMIT ?',(self.cursor,limit)).fetchall()
+    @staticmethod
+    def key(row):
+        t=dt.datetime.fromisoformat(row['ordered_at'])
+        if t.tzinfo is None:t=t.replace(tzinfo=KST)
+        return row['channel'],row['order_id'],t.astimezone(KST).isoformat()
+    def matching(self,actual,expected):
+        return self.key(actual)==self.key(expected) and all(k in actual and actual[k]==v for k,v in expected.items() if k!='ordered_at')
+    def read_local(self,ch,raw,digest):
+        if ch=='baemin':
+            parsed=parse_baemin(raw); oid,stamp,gross=parsed[0],parsed[1],parsed[3]; name='sales_v11.sqlite'
+        else:
+            parsed=parse_coupang(raw); oid,stamp,gross=parsed[0],parsed[1],parsed[2]; name='coupang_sales_v12.sqlite'
+        path=self.root/'db'/name
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            db.row_factory=sqlite3.Row
+            processed=db.execute('SELECT status FROM processed WHERE hash=?',(digest,)).fetchone()
+            if not processed or processed['status']!='saved':return None
+            saved=db.execute('SELECT * FROM orders WHERE order_id=? AND ordered_at=?',(oid,stamp)).fetchone()
+            if saved is None or saved['gross']!=gross:return None
+            row=dict(saved)
+        # Confirm every stored monetary field against the validated receipt.
+        if ch=='baemin':
+            if tuple(row[k] for k in ('order_id','ordered_at','kind','gross','discount','paid','tip'))!=tuple(parsed[:7]):return None
+        else:
+            if tuple(row[k] for k in ('order_id','ordered_at','gross','discount','paid','delivery_base','delivery_discount','tip','total'))!=tuple(parsed[:9]):return None
+        if not re.fullmatch(r'[가-힣0-9]{1,15}동',row.get('region') or ''):row['region']=None
+        row={k:row.get(k) for k in ('order_id','ordered_at','kind','gross','discount','paid','tip','delivery_base','delivery_discount','total','region')}
+        row.update(channel=ch,discount_known=True)
+        if ch=='coupang' and row['kind'] is None and coupang_pickup_evidence(raw):row['kind']='픽업'
+        return row
+    def prepare(self,events,sent):
+        candidates={};conflict=set()
+        folders={'Baemin':'baemin','Coupang':'coupang','Yogiyo':'yogiyo','Ddangyo':'ddangyo','Special':'special','Naver':'naver'}
+        for seq,folder,filename,signature in events:
+            ch=folders.get(folder)
+            if not ch or not valid_filename(filename):continue
+            p=self.root/'spool'/folder/filename
+            try:
+                st=p.stat()
+                if ':'.join(str(v) for v in (st.st_size,st.st_mtime_ns,st.st_ctime_ns))!=signature:continue
+                if time.time()-st.st_mtime<3:continue
+                with p.open('rb') as f:raw=f.read(65537)
+                if len(raw)>65536:continue
+                st2=p.stat()
+                if (st.st_size,st.st_mtime_ns,st.st_ctime_ns)!=(st2.st_size,st2.st_mtime_ns,st2.st_ctime_ns):continue
+                if ch in ('baemin','coupang'):
+                    row=self.read_local(ch,raw,hashlib.sha256(raw).hexdigest())
+                else:
+                    # Same parser, cutoff, reprint and primary-key rules as the full scanner.
+                    parsed=scan(self.root,only={(folder,filename)})
+                    if len(parsed)!=1:continue
+                    row=normalize_special121(parsed[0])
+                    oid,stamp,gross=receipt_identity(raw,ch)
+                    if (row['order_id'],row['ordered_at'],row['gross'])!=(oid,stamp,gross):continue
+                if row is None:continue
+                key=self.key(row)
+                if key in sent or key[2][:10]<'2026-12-01':continue
+                row['ordered_at']=key[2]
+                # Include menus in the initial insert only when strictly validated.
+                try:items=extract_items(raw,ch,row['gross'])
+                except (ValueError,UnicodeError,IndexError):items=None
+                row['items']=items
+                if key in candidates and candidates[key]!=row:conflict.add(key)
+                candidates[key]=row
+            except (ValueError,UnicodeError,IndexError,FileNotFoundError):continue
+        return [row for key,row in candidates.items() if key not in conflict]
+    def upload(self,rows,owner,token,store,sent,menu,special_checked,request_fn):
+        count=0
+        # Individual, usually single-row inserts avoid a mixed payload schema.
+        # Exact returned representation is a write acknowledgement; a duplicate
+        # requires a read-back instead of replacing the existing server row.
+        for row in rows:
+            key=self.key(row)
+            payload=dict(row,owner_id=owner)
+            actual=request_fn('/rest/v1/'+TABLE+'?on_conflict=owner_id,channel,order_id,ordered_at',[payload],token,'resolution=ignore-duplicates,return=representation')
+            if not actual:
+                params=urllib.parse.urlencode(dict(owner_id='eq.'+owner,channel='eq.'+key[0],order_id='eq.'+key[1],ordered_at='eq.'+key[2],select=','.join(payload),limit=2))
+                actual=request_fn('/rest/v1/'+TABLE+'?'+params,token=token)
+            if not isinstance(actual,list) or len(actual)!=1 or not self.matching(actual[0],payload):
+                raise ValueError('fast upload read-back mismatch')
+            store.save('order',{key});sent.add(key)
+            if row.get('items') is not None:
+                store.save('menu',{key});menu.sent.add(key)
+            if is_live_special121(row):
+                store.save('special_verified_v121',{key});special_checked.add(key)
+            count+=1
+        if count:print('V1.28 fast upload verified:',count,flush=True)
+        return count
+    def wait(self,delay,owner,token,expiry,store,sent,menu,special_checked,request_fn):
+        deadline=time.monotonic()+delay
+        try:
+            while time.monotonic()<deadline:
+                if time.monotonic()>=expiry:break
+                stamp=self.mark()
+                if stamp is not None and (stamp!=self.last_marker or self.more):
+                    events=self.events()
+                    if events:
+                        rows=self.prepare(events,sent)
+                        self.upload(rows,owner,token,store,sent,menu,special_checked,request_fn)
+                        self.cursor=events[-1][0]
+                    self.last_marker=stamp
+                    self.more=len(events)==32
+                time.sleep(min(1,max(0,deadline-time.monotonic())))
+        except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,urllib.error.HTTPError) as e:
+            # Do not retry rapidly when offline or an ACK is uncertain.
+            # Keep cursor and normal durable source DBs; fall back to ordinary audit.
+            print('V1.28 fast path deferred:',type(e).__name__,flush=True)
+        remaining=deadline-time.monotonic()
+        if remaining>0:time.sleep(remaining)
+
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--root',default=r'C:\KeunsonCapture'); p.add_argument('--preview',action='store_true'); p.add_argument('--once',action='store_true'); a=p.parse_args(); root=pathlib.Path(a.root)
     if a.preview:
@@ -351,7 +487,8 @@ def main():
     session=None; owner=None; store=None; sent=set(); menu=MenuSync(root); expiry=0; failures=0; menu_retry={}
     review_runtime=None; pickup_done=set(); pickup_retry={}; yogiyo_done=set(); yogiyo_retry={}
     special_checked=set(); special_retry={}; region_done=set(); region_retry={}
-    print('V1.27.2 uploader + Yogiyo pickup; V1.3 must stay running',flush=True)
+    fast=FastDeliveryV128(root)
+    print('V1.28.0 candidate uploader; V1.3 must stay running',flush=True)
     def install_session(s):
         nonlocal session,owner,store,sent,expiry
         uid=s['user']['id'] if s.get('user') else owner
@@ -363,7 +500,7 @@ def main():
         install_session(request('/auth/v1/token?grant_type=password',{'email':email,'password':password}))
         print('Supabase login verified.',flush=True)
     while True:
-        delay=300
+        delay=300; audit_high=fast.high(); fast_ready=False
         try:
             if session is None:login()
             elif time.monotonic()>=expiry:
@@ -457,7 +594,8 @@ def main():
                     sync_baemin_menu_diag124(review_runtime,menu,token)
             except Exception as e:print('Receipt diagnostics failed:',type(e).__name__,'; sales upload unaffected',flush=True)
             print(dt.datetime.now().strftime('%H:%M:%S'),'acknowledged:',len(pending)+special_count,'local:',len(data),flush=True)
-            failures=0
+            failures=0; fast_ready=session is not None
+            if audit_high is not None:fast.cursor=audit_high;fast.more=True
         except (urllib.error.HTTPError,OSError,sqlite3.Error,ValueError,KeyError,TypeError) as e:
             failures+=1; delay=min(1800,300*2**min(failures-1,3))
             if isinstance(e,urllib.error.HTTPError):
@@ -465,7 +603,8 @@ def main():
                 print('HTTP',e.code,'; local orders retained; retry in',delay//60,'min',flush=True)
             else:print(type(e).__name__,'; local orders retained; retry in',delay//60,'min',flush=True)
         if a.once:break
-        time.sleep(delay)
+        if fast_ready:fast.wait(delay,owner,token,expiry,store,sent,menu,special_checked,request)
+        else:time.sleep(delay)
 import argparse, datetime as dt, json, os, pathlib, sqlite3, subprocess
 from decimal import Decimal
 CUTOFF = '20261201'
