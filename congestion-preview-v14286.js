@@ -6,7 +6,8 @@
  * cancelled/non-work records. A separate verified adapter must map menu
  * aliases, sets/options and side preparation minutes; 0 is allowed only
  * when known to have no side work. Unmapped named foods get a provisional
- * 4-minute side task; malformed order inputs still fail closed.
+ * 4-minute side task. Missing/malformed menu details get a provisional
+ * main task; invalid order identity/payment and stale collection still fail closed.
  * sourceFresh and historyComplete must be verified by the caller, including
  * carry-in orders. Thresholds for 5/10/15-minute metrics require calibration
  * from actual orders; no threshold is asserted as calibrated here.
@@ -163,7 +164,14 @@ function createPreviewAdapter(){
    }
    return {mainQuantity,sideWorkMinutes,unknown,sideBatches,comboCount,comboExtraMinutes:comboCount*2.5,provisional,unmapped};
  }
- return {classify,side};
+ // Menu detail loss must not suppress the entire ETA for the 90-minute history.
+ function classifyForSchedule(items,menuTimes=new Map(),localSource=''){
+   const mapped=classify(items,menuTimes,localSource);
+   const missing=mapped.unknown||0;
+   // Each missing item is modeled conservatively as one standard six-minute main.
+   return {...mapped,mainQuantity:mapped.mainQuantity+missing,estimatedMenu:missing};
+ }
+ return {classify,side,classifyForSchedule};
 }
 
 function congestionHealthStatus(h,failed,nowMs){
@@ -245,12 +253,15 @@ function render(){
  const fresh=!!data&&connected&&!reason;
  let result=null;if(data){result=E.calculate({orders:data.rows,nowMs:now,weights,thresholds,sourceFresh:fresh,historyComplete:true})}
  const score=result?.score;const color=score==null?'#94a3b8':score>=100?'#dc2626':score>=75?'#f97316':score>=50?'#eab308':'#16a34a';
- fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'확인 필요':Math.round(score)+'%';scoreText.style.color=color;scoreText.title=score==null?(reason||'주문 항목 정보 확인 필요'):'수집된 주문 기준';
- const estimate=fresh&&data.unknown===0?result?.schedule:null;
+ fill.style.background=color;fill.style.width=score==null?'0%':Math.min(100,score)+'%';scoreText.textContent=score==null?'확인 필요':Math.round(score)+'%';scoreText.style.color=color;scoreText.title=score==null?(reason||'주문 항목 정보 확인 필요'):'수집된 주문 기준 · 추정';
+ const estimate=fresh?result?.schedule:null;
+ const unfinishedKeys=new Set((estimate?.jobs||[]).filter(j=>j.finish>now).map(j=>j.key));
+ const missingActive=(data?.rows||[]).filter(r=>r.estimatedMenu>0&&unfinishedKeys.has(r.key)).length;
+ const provisionalActive=(data?.rows||[]).filter(r=>r.provisional>0&&unfinishedKeys.has(r.key)).reduce((n,r)=>n+r.provisional,0);
  const minutes=estimate?Math.ceil(estimate.remainingMinutes):null;
  etaValue.textContent=minutes==null?'확인 필요':minutes===0?'0분':minutes+'분 남음';
  etaValue.style.color=minutes==null?'#64748b':minutes>=15?'#dc2626':minutes>=8?'#b45309':'#15803d';
- etaSub.textContent=minutes==null?(reason||'주문 항목 정보 확인 필요'):minutes===0?'조리 대기 주문 없음 · 수집 주문 기준 추정':(data?.provisional?'미분류 메뉴 '+data.provisional+'개 · 임시 조리시간 포함':'바구니 3개 · 교체 30초 · 실제 완료 미확인');
+ etaSub.textContent=minutes==null?(reason||'주문 항목 정보 확인 필요'):minutes===0?'조리 대기 주문 없음 · 수집 주문 기준 추정':(missingActive?'메뉴 정보 누락 '+missingActive+'건 · 닭강정 기준 임시 추정':provisionalActive?'미분류 메뉴 '+provisionalActive+'개 · 임시 조리시간 포함':'바구니 3개 · 교체 30초 · 실제 완료 미확인');
  const clock=t=>new Date(t).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  msg.textContent=data?(data.latestOrderAt?'최근 주문 '+clock(data.latestOrderAt):'최근 주문 없음')+' · '+(fresh?'수집 정상':reason||'확인 필요'):err;
  recap.textContent=result?.schedule?'바구니 '+result.schedule.activeBaskets+'/3개 조리 중 · 투입 대기 '+result.schedule.waitingBaskets+'개 · 사이드 남은 '+result.schedule.sideRemainingMinutes.toFixed(1)+'분':'';
@@ -330,8 +341,8 @@ async function refresh(){
  for(const r of raw.data)canonical.set(key(r),r);
  for(const r of localRows)canonical.set(key(r),r);
  for(const r of canonical.values()){const x=r.localSource?null:latest.get(key(r));if(['cancel','exclude'].includes(x?.action)||/재조리/.test(String(r.kind||'')+' '+String(r.order_id||'')))continue;
- const mapped=A.classify(r.items,menuRecords,r.localSource||'');unknown+=mapped.unknown;provisional+=mapped.provisional||0;for(const [k,v] of mapped.unmapped||[])newMenus.set(k,v);const amount=x&&x.action!=='restore'&&x.gross!=null?Number(x.gross)-Number(x.discount||0):r.paid==null?Number(r.gross)-Number(r.discount||0):Number(r.paid);
- rows.push({key:key(r),atMs:Date.parse(r.ordered_at),eligible:true,mainQuantity:mapped.mainQuantity,sideWorkMinutes:mapped.sideWorkMinutes,sideBatches:mapped.sideBatches||[],comboCount:mapped.comboCount||0,comboExtraMinutes:mapped.comboExtraMinutes||0,paid:Math.max(0,amount)});
+ const mapped=A.classifyForSchedule(r.items,menuRecords,r.localSource||'');unknown+=mapped.unknown;provisional+=mapped.provisional||0;for(const [k,v] of mapped.unmapped||[])newMenus.set(k,v);const amount=x&&x.action!=='restore'&&x.gross!=null?Number(x.gross)-Number(x.discount||0):r.paid==null?Number(r.gross)-Number(r.discount||0):Number(r.paid);
+ rows.push({key:key(r),atMs:Date.parse(r.ordered_at),eligible:true,mainQuantity:mapped.mainQuantity,sideWorkMinutes:mapped.sideWorkMinutes,sideBatches:mapped.sideBatches||[],comboCount:mapped.comboCount||0,comboExtraMinutes:mapped.comboExtraMinutes||0,estimatedMenu:mapped.estimatedMenu||0,provisional:mapped.provisional||0,paid:Math.max(0,amount)});
  }
  const latestOrderAt=rows.reduce((m,r)=>Math.max(m,r.atMs),0);
  const signature=JSON.stringify(rows);
