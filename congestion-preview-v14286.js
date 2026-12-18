@@ -278,7 +278,7 @@ async function session(s){
  try{const r=await db().rpc('store_owner_id');if(n!==epoch||r.error||r.data!==uid)return;owner=uid;weights=restore();b.hidden=false;err='조회 대기';render();void loadServer();startChannel();requestRefresh();void refreshHealth(true)}catch{}
 }
 function stopChannel(){
- connected=false;refreshPending=false;clearTimeout(refreshTimer);refreshTimer=null;
+ connected=false;window.dispatchEvent(new CustomEvent('ks-order-stream-v14291',{detail:{connected:false}}));refreshPending=false;clearTimeout(refreshTimer);refreshTimer=null;
  const old=channel;channel=null;if(old)void db().removeChannel(old);
 }
 function requestRefresh(){
@@ -291,11 +291,11 @@ function startChannel(){
  if(!owner||channel||document.hidden)return;
  const u=owner,n=epoch;
  const ch=db().channel('ks-congestion-orders-'+u+'-'+n);channel=ch;
- const event=p=>{if(n!==epoch||channel!==ch||p.new?.owner_id!==u)return;const t=Date.parse(p.new?.ordered_at);if((Number.isFinite(t)&&t>=Date.now()-90*60000)||p.table==='walkin_orders_v110'||p.table==='phone_delivery_orders_v14101')requestRefresh()};
+ const event=p=>{if(n!==epoch||channel!==ch||p.new?.owner_id!==u)return;const t=Date.parse(p.new?.ordered_at);if((Number.isFinite(t)&&t>=Date.now()-90*60000)||p.table==='walkin_orders_v110'||p.table==='phone_delivery_orders_v14101')requestRefresh();if(Number.isFinite(t)&&new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'})===new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}))window.dispatchEvent(new CustomEvent('ks-order-stream-v14291',{detail:{owner:u,table:p.table,changed:true}}))};
  for(const [table,type] of [['printer_orders_v14','INSERT'],['printer_orders_v14','UPDATE'],['printer_adjustments_v16','INSERT'],['walkin_orders_v110','INSERT'],['walkin_orders_v110','UPDATE'],['phone_delivery_orders_v14101','INSERT'],['phone_delivery_orders_v14101','UPDATE']]){
    ch.on('postgres_changes',{event:type,schema:'public',table,filter:'owner_id=eq.'+u},event);
  }
- ch.subscribe(status=>{if(n!==epoch||channel!==ch)return;connected=status==='SUBSCRIBED';if(connected)requestRefresh();else render()});
+ ch.subscribe(status=>{if(n!==epoch||channel!==ch)return;connected=status==='SUBSCRIBED';window.dispatchEvent(new CustomEvent('ks-order-stream-v14291',{detail:{owner:u,connected}}));if(connected)requestRefresh();else render()});
 }
 // The independent collector reports even when no new order arrives.
  // Poll only its single owner-scoped health row, not the 90-minute order history.
