@@ -192,9 +192,17 @@
   function kpi(host,label,help,cls=''){
     const card=add(host,'section','ks1491kpi '+cls),head=add(card,'div','ks1491label',label);info(head,help);return card;
   }
+  function compactCompareLabel293(label){return label===compareLabels.twoWeeks?'2주 평균':label===compareLabels.week?'지난주 동요일':label;}
+  function comparisonNote293(host,tag,cls,label,value){
+    const note=add(host,tag,(cls?cls+' ':'')+'ksCompareNote293');
+    note.title=label+' '+value;
+    const short=compactCompareLabel293(label);
+    add(note,'span','ksCompareFull293',label);add(note,'span','ksCompareShort293',short);
+    add(note,'span','ksCompareNumber293',value);return note;
+  }
   function compareMetric(card,value,prior,unit='원',label='전일'){
     const row=add(card,'div','ks1491metric');add(row,'strong','ks1491value',value==null?'—':format(value)+unit);
-    const side=add(row,'div','ks1491side');change(side,value??0,prior);add(side,'small','',prior==null?label+' —':'('+label+' '+(unit==='건'?prior.toLocaleString('ko-KR',{maximumFractionDigits:1}):format(prior))+unit+')');
+    const side=add(row,'div','ks1491side');change(side,value??0,prior);comparisonNote293(side,'small','',card.classList.contains('hero')?'비교 매출':label,prior==null?'—':(unit==='건'?prior.toLocaleString('ko-KR',{maximumFractionDigits:1}):format(prior))+unit);
   }
 
   const channelKeys236=CHANNELS.map(x=>x[0]==='special'?'delivery_special':x[0]);
@@ -243,6 +251,36 @@
 .ksForecastChannelNote236{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ks-muted,#64748b);margin:4px 0 7px}
 .ksForecastChannel236{grid-column:2/-1;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ks-muted,#64748b);line-height:1.25}
 .ksForecastChannel236 b{color:#2563eb;font-weight:650}
+
+/* Compact KPI comparison text. A number and its unit are never split. */
+#app #plStats .ksCompareNote293{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;column-gap:4px;row-gap:0;min-width:0;max-width:100%;line-height:1.4}
+#app #plStats .ksCompareNote293>span{white-space:nowrap!important;word-break:normal!important;overflow-wrap:normal!important}
+#app #plStats .ksCompareShort293{display:none}
+#app #plStats .discount .ks1491metric>div:first-child .ksCompareNote293{justify-content:flex-start}
+#app #plStats .ks1491kpi .ks1491side{min-width:0}
+@media(max-width:600px){
+ #app #plStats.ks1491stats{gap:7px!important;margin:10px 0!important}
+ #app #plStats .ks1491kpi{padding:11px 12px!important;min-width:0!important}
+ #app #plStats .ks1491label{font-size:13px!important;margin-bottom:5px!important;gap:3px!important}
+ #app #plStats .ks1491kpi:not(.hero):not(.ai):not(.discount) .ks1491metric{display:grid!important;grid-template-columns:minmax(0,1fr);gap:3px!important}
+ #app #plStats .ks1491kpi:not(.hero):not(.ai):not(.discount) .ks1491side{text-align:left!important;justify-items:start;gap:3px}
+ #app #plStats .ksCompareNote293{font-size:clamp(10px,2.8vw,12px)!important;letter-spacing:-.025em;justify-content:flex-start}
+ #app #plStats .ksCompareFull293{display:none}
+ #app #plStats .ksCompareShort293{display:inline}
+ #app #plStats .ks1491kpi:not(.hero):not(.ai):not(.discount) .ks1491value{font-size:clamp(18px,5.7vw,24px)!important;letter-spacing:-.04em}
+ #app #plStats .ks1491kpi.hero .ks1491metric{display:grid!important;grid-template-columns:minmax(0,1fr);gap:4px!important}
+ #app #plStats .hero .ks1491side{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 6px;text-align:left!important}
+ #app #plStats .hero .ksHeroCompare293{grid-column:1/-1;font-size:11px!important;line-height:1.35;white-space:normal;word-break:keep-all;overflow-wrap:normal}
+ #app #plStats .hero .ks1491delta{grid-column:2;grid-row:2;justify-self:end}
+ #app #plStats .hero .ksCompareNote293{grid-column:1;grid-row:2;justify-content:flex-start}
+ #app #plStats .ks170heroHint{margin-top:5px!important;font-size:10px!important}
+ #app #plStats .discount .ks1491metric{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px!important;align-items:start}
+ #app #plStats .discount .ks1491metric>div{min-width:0}
+ #app #plStats .discount .ks1491side{text-align:right!important;justify-items:end}
+ #app #plStats .discount .ks1491side .ksCompareNote293{justify-content:flex-end}
+ #app #plStats .discount .ks1491muted:not(.ksCompareNote293){font-size:11px!important;word-break:keep-all;overflow-wrap:normal}
+ #app #plStats .ks1491kpi.ai .ks1491muted{font-size:11px!important;word-break:keep-all}
+}
 `;document.head.append(s);
     if(!eventsReady){eventsReady=true;document.addEventListener('pointerdown',e=>{if(tipAnchor&&!tipAnchor.contains(e.target))hideTip();});document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip();});root.addEventListener('ks-sales-changed',invalidate);root.addEventListener('ks-settlement-finance-changed',invalidate);document.getElementById('logout')?.addEventListener('click',reset);}
   }
@@ -294,12 +332,12 @@
       const c=selectedComparison(rows,d,hist,limit,'all',compareMode),df=selectedComparison(rows,d,hist,limit,'delivery',compareMode).full,label=c.label,prior=c.prior;
       for(const card of [sales,orders,aov,discount])card.querySelector('.ks1491metric')?.remove();
       compareMetric(sales,s.gross,walkKnown?prior?.gross:null,'원',label);
-      const heroSide=sales.querySelector('.ks1491side');heroSide.prepend(el('small','',label+' 대비 · '+c.dateText));
+      const heroSide=sales.querySelector('.ks1491side');heroSide.prepend(el('small','ksHeroCompare293',label+' 대비 · '+c.dateText));
       sales.append(heroHint);heroHint.replaceChildren();add(heroHint,'span','','↔');heroHint.append(document.createTextNode('눌러서 '+compareLabels[nextCompareMode(compareMode)]+' 비교'));
       heroHit.setAttribute('aria-label',label+' 대비 '+c.dateText+' · 누르면 '+compareLabels[nextCompareMode(compareMode)]+' 비교로 변경');heroHit.removeAttribute('aria-pressed');
       compareMetric(orders,s.orders,walkKnown?prior?.orders:null,'건',label);compareMetric(aov,ds.aov,df?.aov,'원',label);
       const dr=add(discount,'div','ks1491metric'),left=add(dr,'div',''),right=add(dr,'div','ks1491side');
-      add(left,'strong','ks1491value',money(ds.discount));add(left,'div','ks1491muted',df?'('+label+' '+money(df.discount)+(df.discountEstimated?' · 예상 포함':'')+')':label+' —');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');add(right,'small','',df?.discountRate!=null?'('+label+' '+df.discountRate.toFixed(2)+'%)':label+' —');if(ds.discountEstimated||ds.discountUnknown||ctx.discountLookupFailed)add(left,'div','ks1491muted',[ds.discountEstimated?'예상 할인 '+ds.discountEstimated+'건':null,ds.discountUnknown?'일부 할인 미확인':null,ctx.discountLookupFailed?'정산 조회 실패 · 영수증 기준':null].filter(Boolean).join(' · '));
+      add(left,'strong','ks1491value',money(ds.discount));comparisonNote293(left,'div','ks1491muted',label,df?money(df.discount):'—');if(df?.discountEstimated)add(left,'div','ks1491muted','비교일 예상 할인 포함');add(right,'strong','ks1491rate',ds.discountRate==null?'—':ds.discountRate.toFixed(2)+'%');comparisonNote293(right,'small','',label,df?.discountRate!=null?df.discountRate.toFixed(2)+'%':'—');if(ds.discountEstimated||ds.discountUnknown||ctx.discountLookupFailed)add(left,'div','ks1491muted',[ds.discountEstimated?'예상 할인 '+ds.discountEstimated+'건':null,ds.discountUnknown?'일부 할인 미확인':null,ctx.discountLookupFailed?'정산 조회 실패 · 영수증 기준':null].filter(Boolean).join(' · '));
     }
     const sub=add(stats,'div','ks1491sub');add(sub,'span','','할인 후 매출 '+money(s.paid)+(s.unknown?' · 잠정':''));if(s.recooks)add(sub,'span','','고객 주문 '+s.customerOrders+'건 + 보상 대상 재조리 '+s.recookBills+'건 = '+s.orders+'건 · 전체 재조리 '+s.recooks+'건 · 상품매출 '+money(s.recookGross));if(!walkKnown)add(sub,'span','','포장 조회 불가 · 배달 수집분만 표시');
     const grid=el('div','ks1491grid'),hour=add(grid,'section','ks1491card'),platform=add(grid,'section','ks1491card');
