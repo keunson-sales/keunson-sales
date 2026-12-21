@@ -39,7 +39,8 @@ module.exports=(function screenRuntime(){
     );
     // Native option.innerText may be empty or differ in a closed select.
     const optionText=o=>norm(o?.label||o?.textContent||o?.text||'');
-    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&!e.multiple&&[...e.options].some(o=>optionText(o)==='최신순')):[];
+    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>!e.multiple&&[...e.options].some(o=>optionText(o)==='최신순')):[];
+    // The observed native select is hidden; its unique selected option is still authoritative.
     const sortSelect=selects.length===1?selects[0]:null;
     const latest=sortSelect&&sortSelect.selectedIndex>=0?sortSelect.options[sortSelect.selectedIndex]:null;
     const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
