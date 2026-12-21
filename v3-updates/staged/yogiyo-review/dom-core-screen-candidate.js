@@ -23,14 +23,12 @@ function dateOf(s,now=new Date()){
  if(v==='어제')return kst(new Date(+now-86400000));
  const rel=v.match(/^(\d+)\s*(분|시간|일)\s*전$/);return rel?kst(new Date(+now-Number(rel[1])*({분:60000,시간:3600000,일:86400000}[rel[2]]))):null;
 }
-function yellow(c){const m=String(c).match(/rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/);return !!m&&+m[1]>=200&&+m[2]>=115&&+m[2]<=230&&+m[3]<=115&&+m[1]>=+m[2];}
 function ratingOf(card){
- const out=new Set();for(const e of card.querySelectorAll('[aria-label],[title]')){for(const a of ['aria-label','title']){const s=e.getAttribute(a)||'';const m=s.match(/(?:별점|평점)\s*[:：]?\s*([1-5])(?:\s*점|\s*\/\s*5|$)|^([1-5])\s*(?:점|out of 5)$/i);if(m)out.add(Number(m[1]||m[2]));}}if(out.size===1)return [...out][0];if(out.size>1)return null;
- const glyph=(txt(card).match(/★{1,5}/g)||[]);if(glyph.length===1)return glyph[0].length;
- const icons=[...card.querySelectorAll('svg')].filter(s=>[...s.querySelectorAll('path,polygon,use,circle')].some(p=>yellow(getComputedStyle(p).fill)||yellow(getComputedStyle(p).color)));
- // Only count a compact, aligned group of 1–5 yellow icons; avoid unrelated colored SVGs.
- if(icons.length>=1&&icons.length<=5){const r=icons.map(e=>e.getBoundingClientRect());if(r.every(x=>x.width<=32&&x.height<=32&&Math.abs(x.top-r[0].top)<=5)&&r.every((x,i)=>!i||x.left>r[i-1].left))return icons.length;}
- return null;
+ // The real portal exposes the numeric rating on the dedicated StarRate element.
+ const stars=[...card.querySelectorAll('[role="img"][class*="StarRate__Container-"]')];
+ if(stars.length!==1)return null;
+ const m=(stars[0].getAttribute('aria-label')||'').match(/^rating:\s*([1-5])\s+of\s+5$/i);
+ return m?Number(m[1]):null;
 }
 function photoCount(card){
  // Confirmed by the owner-provided V1.6.3 structure report. Do not count unrelated images.
