@@ -74,6 +74,8 @@ class IncrementalReader:
                 raise ScanError("DATE_OR_FILTER_CHANGED")
             if not isinstance(snap,dict) or type(snap.get("expected")) is not int or snap["expected"] != expected or not isinstance(snap.get("rows"),list):
                 raise ScanError("TOTAL_OR_LAYOUT_CHANGED")
+            if "snapshot_ids" in proof and proof["snapshot_ids"] != [r.get("id") for r in snap["rows"]]:
+                raise ScanError("SCREEN_CHANGED_BEFORE_SCAN")
             windows.append(snap["rows"])
             plan = await page.evaluate(self.expression, {"windows":windows,"options":options})
             if not isinstance(plan,dict):
