@@ -28,6 +28,15 @@ module.exports=(function screenRuntime(){
     const filters=[...doc.querySelectorAll('[class*="FilterSet__Container-"]')].filter(visible);
     const filter=filters.length===1?filters[0]:null;
     const all=filter?[...filter.querySelectorAll('li[class*="InnerTab__TabItem-"]')].filter(e=>visible(e)&&/^전체\s*\([\d,]+\)$/.test(text(e))):[];
+    const pending=filter?[...filter.querySelectorAll('li[class*="InnerTab__TabItem-"]')].filter(e=>visible(e)&&/^미답변\s*\([\d,]+\)$/.test(text(e))):[];
+    // Observed active/inactive class tokens and contrasting backgrounds, 2026-12-21.
+    // Do not guess a new class mapping if the portal restyles the tabs.
+    const allSelected=all.length===1&&pending.length===1&&(
+      (active(all[0])&&!active(pending[0]))||
+      (!active(pending[0])&&all[0].classList.contains('expvkr')&&pending[0].classList.contains('bzuUxY')&&
+       getComputedStyle(all[0]).backgroundColor==='rgb(255, 255, 255)'&&
+       getComputedStyle(pending[0]).backgroundColor==='rgba(0, 0, 0, 0)')
+    );
     const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&[...e.options].some(o=>text(o)==='최신순')):[];
     const latest=selects.length===1?selects[0].selectedOptions[0]:null;
     const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
@@ -42,12 +51,12 @@ module.exports=(function screenRuntime(){
       restricted:/비정상\s*동작|접근(?:이)?\s*제한|접속(?:이)?\s*제한|과도한\s*요청|too many requests|access denied|forbidden/i.test(bodyText),
       loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
       selectedShopId:stores.length===1?STORE:null,
-      allSelected:all.length===1&&active(all[0]),
+      allSelected,
       sortLabel:latest?text(latest):null,
       sortVerified:!!latest&&latest.selected===true&&text(latest)==='최신순',
       rangeLabel:ranges.length===1?ranges[0]:'',
       periodLabel:all.length===1?text(all[0]):'',
-      unansweredLabel:unanswered.length===1?unanswered[0]:'',
+      unansweredLabel:pending.length===1?text(pending[0]):'',
       lifetimeLabel:lifetime?'리뷰 '+lifetime:'',
       editorOpen,dialogOpen,atTop:!!scroller&&Math.abs(scroller.scrollTop)<2};
   }
