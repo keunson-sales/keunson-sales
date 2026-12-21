@@ -6,8 +6,8 @@ module.exports=(function replyBatchModule() {
   const idOk=x=>typeof x==='string'&&/^\d{5,20}$/.test(x);
   // The caller must use an atomic durable claim per owner/store/review, not an in-memory flag.
   // A claim is never released after a possible click; only verified readback may resolve it.
-  async function runBatch({jobs,owner,store,portal,journal,liveVerified=false,approved=false}) {
-    if(!liveVerified||!approved||store!=='152168'||typeof owner!=='string'||!owner)throw Error('YOGIYO_BATCH_DISABLED');
+  async function runBatch({jobs,owner,store,verifiedStore,portal,journal,liveVerified=false,approved=false}) {
+    if(!liveVerified||!approved||typeof store!=='string'||!/^\d+$/.test(store)||store!==verifiedStore||typeof owner!=='string'||!owner)throw Error('YOGIYO_BATCH_DISABLED');
     if(!Array.isArray(jobs)||!jobs.length||jobs.length>50)throw Error('BATCH_SIZE_INVALID');
     const ids=new Set();
     for(const j of jobs){
@@ -23,7 +23,7 @@ module.exports=(function replyBatchModule() {
       try{
         await portal.guard();
         const r=await portal.find(j.id);
-        if(!r||r.id!==j.id||r.warnings?.length||!['answered','unanswered'].includes(r.reply_status)){
+        if(!r||r.id!==j.id||!Array.isArray(r.warnings)||r.warnings.length||!['answered','unanswered'].includes(r.reply_status)){
           results.push({id:j.id,code:'REVIEW_UNVERIFIED'});continue;
         }
         if(r.reply_status==='answered'){
@@ -35,7 +35,7 @@ module.exports=(function replyBatchModule() {
         attempts.push({j,key,clicked:true});
         // Any error after claim is ambiguous. Never click again within this batch or on restart.
         const readback=await portal.submitOnce(j);
-        if(!readback||readback.id!==j.id||readback.reply_status!=='answered'||readback.warnings?.length||!same(readback.reply_text,j.text))throw Error('SUBMIT_READBACK_UNVERIFIED');
+        if(!readback||readback.id!==j.id||readback.reply_status!=='answered'||!Array.isArray(readback.warnings)||readback.warnings.length||!same(readback.reply_text,j.text))throw Error('SUBMIT_READBACK_UNVERIFIED');
       }catch{
         results.push({id:j.id,code:'NEEDS_RECONCILIATION'});
         stopped=true;
@@ -48,7 +48,7 @@ module.exports=(function replyBatchModule() {
         for(const {j,key,clicked} of attempts){
           try{
             const r=await portal.find(j.id);
-            const verified=!!r&&r.id===j.id&&r.reply_status==='answered'&&!r.warnings?.length&&same(r.reply_text,j.text);
+            const verified=!!r&&r.id===j.id&&r.reply_status==='answered'&&Array.isArray(r.warnings)&&!r.warnings.length&&same(r.reply_text,j.text);
             if(verified){
               // The journal adapter must commit verified portal text and job result atomically.
               if(await journal.record(key,{code:'VERIFIED',replyText:r.reply_text,job:j})!==true)throw Error('JOURNAL_WRITE_UNVERIFIED');
@@ -69,8 +69,8 @@ module.exports=(function replyBatchModule() {
   // DOM-only helper derived from the archived pilot. No navigation, no background timers.
   // locate must return the unique review card after bounded traversal; verifyScreen must check owner/store and current portal.
   function makePortal({core,locate,verifyScreen,reload,sleep=ms=>new Promise(r=>setTimeout(r,ms))}){
-    const guard=async()=>{
-      if(location.origin!=='https://ceo.yogiyo.co.kr'||!/^\/reviews\/?$/.test(location.pathname)||await verifyScreen()!==true)throw Error('SCREEN_UNVERIFIED');
+    const guard=async(editorId=null)=>{
+      if(location.origin!=='https://ceo.yogiyo.co.kr'||!/^\/reviews\/?$/.test(location.pathname)||await verifyScreen({editorId})!==true)throw Error('SCREEN_UNVERIFIED');
     };
     const cardFor=async id=>{
       await guard();const card=await locate(id);
@@ -82,26 +82,26 @@ module.exports=(function replyBatchModule() {
       let card=await cardFor(j.id);
       if(!card)throw Error('CARD_NOT_FOUND');
       const row=core.parse(card,j.id);
-      if(row.reply_status!=='unanswered'||row.warnings?.length)throw Error('REVIEW_CHANGED');
+      if(row.reply_status!=='unanswered'||!Array.isArray(row.warnings)||row.warnings.length)throw Error('REVIEW_CHANGED');
       const open=core.buttons(card,'댓글쓰기');
       if(open.length!==1)throw Error('OPEN_BUTTON_UNVERIFIED');
-      open[0].click();await sleep(450);await guard();
+      open[0].click();await sleep(450);await guard(j.id);
       card=core.cards().get(j.id);
       if(!card||core.ids(core.txt(card)).length!==1||core.ids(core.txt(card))[0]!==j.id)throw Error('EDITOR_CARD_UNVERIFIED');
       const areas=[...card.querySelectorAll('textarea')].filter(core.visible);
       if(areas.length!==1)throw Error('EDITOR_UNVERIFIED');
       const a=areas[0];Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(a,j.text);
       a.dispatchEvent(new Event('input',{bubbles:true}));a.dispatchEvent(new Event('change',{bubbles:true}));
-      await sleep(200);await guard();
+      await sleep(200);await guard(j.id);
       const current=core.cards().get(j.id);
       if(!current||current!==card||!card.contains(a)||a.value!==j.text)throw Error('INPUT_CHANGED');
       const submit=core.buttons(card,'등록');
       if(submit.length!==1)throw Error('SUBMIT_UNVERIFIED');
       submit[0].click();
       for(let n=0;n<24;n++){
-        await sleep(500);await guard();
+        await sleep(500);await guard(j.id);
         const c=core.cards().get(j.id);
-        if(c){const r=core.parse(c,j.id);if(r.reply_status==='answered'&&!r.warnings?.length&&same(r.reply_text,j.text))return r;}
+        if(c){const r=core.parse(c,j.id);if(r.reply_status==='answered'&&Array.isArray(r.warnings)&&!r.warnings.length&&same(r.reply_text,j.text))return r;}
       }
       throw Error('SUBMIT_READBACK_UNVERIFIED');
     }
