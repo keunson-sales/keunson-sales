@@ -33,7 +33,7 @@ class YogiyoAdapter:
         self.last_sync = None
         self.blocked = False
         self.lock = asyncio.Lock()
-        self.source = Path(__file__).with_name("dom-core-legacy.js").read_text(encoding="utf-8")
+        self.source = Path(__file__).with_name("dom-core-screen-candidate.js").read_text(encoding="utf-8")
 
     async def tick(self):
         if not self.enabled or self.blocked or self.lock.locked():
@@ -88,6 +88,10 @@ class YogiyoAdapter:
         ids = [r.get("id") for r in rows]
         if any(not isinstance(k,str) or not re.fullmatch(r"[0-9]{5,20}",k) for k in ids) or len(set(ids))!=len(ids) or len(ids)>snap["expected"]:
             raise YogiyoReadError("ID_COVERAGE_UNVERIFIED")
+        if "expected" in evidence and evidence["expected"] != snap["expected"]:
+            raise YogiyoReadError("TOTAL_OR_LAYOUT_CHANGED")
+        if "snapshot_ids" in evidence and evidence["snapshot_ids"] != ids:
+            raise YogiyoReadError("SCREEN_CHANGED_BEFORE_SCAN")
         if not rows and snap["expected"]:
             raise YogiyoReadError("ROWS_NOT_LOADED")
         if self.incremental_reader is not None:
