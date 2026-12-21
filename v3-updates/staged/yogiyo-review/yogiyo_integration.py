@@ -18,6 +18,7 @@ class YogiyoIntegration:
         self.clock=clock
         self.runtime=None
         self.mode=None
+        self.owner=None
         self.next_check=0
 
     def requested_mode(self):
@@ -35,7 +36,7 @@ class YogiyoIntegration:
                 proof=json.loads((self.directory/PROOF).read_text(encoding="utf-8"))
             except (OSError,ValueError):
                 return None
-            if proof=={"version":self.version,"store_id":STORE,"code":"YOGIYO_PROBE_VERIFIED"}:
+            if isinstance(proof,dict) and proof.get("version")==self.version and proof.get("store_id")==STORE and proof.get("code")=="YOGIYO_PROBE_VERIFIED" and isinstance(proof.get("owner"),str):
                 return mode
         return None
 
@@ -50,15 +51,15 @@ class YogiyoIntegration:
             u=urlsplit(page.url)
             if u.scheme!="https" or u.netloc!="keunson-sales.github.io" or u.path.rstrip("/")!="/keunson-sales":
                 return False
-        return (await page.evaluate("""async()=>{
+        return await page.evaluate("""async()=>{
           const db=window.__ksRealtimeClient;if(!db)return false;
           const {data:a,error:e}=await db.auth.getUser();
           const {data:o,error:x}=await db.rpc('store_owner_id');
           if(e||x||!a?.user?.id||a.user.id!==o)return false;
           // Empty array: validates RPC and ownership without storing any row.
           const r=await db.rpc('ks_yogiyo_save_order_v3',{p_days:[]});
-          return !r.error&&r.data?.saved===0&&r.data?.skipped===0;
-        }""")) is True
+          return !r.error&&r.data?.saved===0&&r.data?.skipped===0?o:false;
+        }""")
 
     async def poll(self, *, baemin_cycle_started, deadline, stopping, critical_work_pending):
         now=self.clock()
@@ -72,12 +73,16 @@ class YogiyoIntegration:
                 self.mode=None
             if desired and self.runtime is None:
                 try:
-                    if not await self.rpc_ready():
+                    owner=await self.rpc_ready()
+                    if not isinstance(owner,str) or not owner:
                         return "YOGIYO_DB_NOT_READY"
+                    if desired=="collect" and json.loads((self.directory/PROOF).read_text(encoding="utf-8")).get("owner")!=owner:
+                        return "YOGIYO_PROBE_OWNER_CHANGED"
+                    self.owner=owner
                     self.runtime=build_runtime(self.engine,self.guard,state_directory=self.directory,
                         version=self.version,screen=YogiyoScreen(live_verified=True),
                         enabled=True,portal_permission_confirmed=True,order_rpc_verified=True,
-                        probe_only=desired=="probe",clock=self.clock)
+                        probe_only=desired=="probe",expected_owner=owner,clock=self.clock)
                     if self.runtime is not None:
                         self.mode=desired
                 except Exception:
@@ -91,6 +96,6 @@ class YogiyoIntegration:
             self.directory.mkdir(parents=True,exist_ok=True)
             p=self.directory/PROOF
             t=p.with_suffix(".tmp")
-            t.write_text(json.dumps({"version":self.version,"store_id":STORE,"code":result}),encoding="utf-8")
+            t.write_text(json.dumps({"version":self.version,"store_id":STORE,"code":result,"owner":self.owner}),encoding="utf-8")
             t.replace(p)
         return result
