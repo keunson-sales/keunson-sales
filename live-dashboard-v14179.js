@@ -435,7 +435,7 @@
         gesture=null;
       });
       plot.addEventListener('pointercancel',()=>{gesture=null;hideTip();});
-      plot.addEventListener('lostpointercapture',()=>{gesture=null;});
+      plot.addEventListener('lostpointercapture',e=>{if(e.target===plot)gesture=null;});
       plot.addEventListener('pointerleave',()=>{if(gesture&&!gesture.drag)gesture=null;});
       plot.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();hideTip();suppressClick=false;}},true);
       plot.addEventListener('keydown',e=>{
