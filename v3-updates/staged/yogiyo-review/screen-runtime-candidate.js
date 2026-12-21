@@ -79,7 +79,11 @@ module.exports=(function screenRuntime(){
     if(!scroller)return {code:'SCROLL_UNVERIFIED'};
     const before=scroller.scrollTop;
     if(mode==='top')scroller.scrollTop=0;
-    else if(mode==='advance')scroller.scrollTop=Math.min(scroller.scrollHeight-scroller.clientHeight,before+Math.max(1,Math.floor(scroller.clientHeight*0.5)));
+    else if(mode==='advance'){
+      // Live verification: the list appends 50 -> 53 when reaching the bottom.
+      // The Python reader checks ID overlap, order, period and total before accepting any rows.
+      scroller.scrollTop=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
+    }
     else return {code:'SCROLL_MODE_INVALID'};
     return {code:'SCROLL_MOVED',before,after:scroller.scrollTop};
   }
