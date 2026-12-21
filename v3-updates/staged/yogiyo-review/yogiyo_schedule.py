@@ -13,6 +13,8 @@ def status_for(result):
     code = result.get('code', '') if isinstance(result, dict) else ''
     if code in ('NOT_DUE', 'NOT_ACTIVE'):
         return None
+    if code == 'YOGIYO_PROBE_VERIFIED':
+        return ('ok', code, result.get('seen'), result.get('newCount'), 0)
     if code == 'YOGIYO_DB_VERIFIED':
         return ('ok', code, result.get('seen'), result.get('newCount'), result.get('changed'))
     if code == 'YOGIYO_DB_PARTIAL':
