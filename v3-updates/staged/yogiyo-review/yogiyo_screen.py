@@ -75,12 +75,14 @@ class YogiyoScreen:
         if result.get("at_top") is not True:
             raise ScanError("SCROLL_TOP_UNVERIFIED")
         self._last = result
-        return {k: v for k, v in result.items() if k != "rows"}
+        return {**{k: v for k, v in result.items() if k != "rows"},
+                "snapshot_ids": [r.get("id") for r in result["rows"]]}
 
     async def verify_window(self, page):
         result = await self._read(page)
         self._last = result
-        return {k: v for k, v in result.items() if k != "rows"}
+        return {**{k: v for k, v in result.items() if k != "rows"},
+                "snapshot_ids": [r.get("id") for r in result["rows"]]}
 
     async def advance(self, page):
         before = self._last or await self._read(page)
