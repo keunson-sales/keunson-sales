@@ -32,6 +32,7 @@ class YogiyoAdapter:
         self.last_attempt = None
         self.last_sync = None
         self.blocked = False
+        self.restricted = False
         self.lock = asyncio.Lock()
         self.source = Path(__file__).with_name("dom-core-screen-candidate.js").read_text(encoding="utf-8")
 
@@ -52,11 +53,22 @@ class YogiyoAdapter:
                     self.blocked = True
                 return {"code": "YOGIYO_BLOCKED" if self.blocked else "YOGIYO_READ_ERROR", "reason": code[:80] if re.fullmatch(r"[A-Z_]{1,80}", code) else type(exc).__name__}
 
+    def observe_response(self, response):
+        if urlsplit(response.url).netloc == "ceo.yogiyo.co.kr" and response.status in (403, 429):
+            self.restricted = True
+
+    async def checked(self, page, status=None):
+        if self.restricted:
+            raise YogiyoReadError("HTTP_RESTRICTED")
+        await self.guard(page, "https://ceo.yogiyo.co.kr", status)
+        if self.restricted:
+            raise YogiyoReadError("HTTP_RESTRICTED")
+
     async def _read(self):
         # Called only inside the adapter lock: never interrupts a read or its sink.
         # Guard before recycling so a restriction/login notice is not discarded.
         if self.page is not None and not self.page.is_closed():
-            await self.guard(self.page, "https://ceo.yogiyo.co.kr")
+            await self.checked(self.page)
             if self.page_opened_at is not None and self.clock() - self.page_opened_at >= PAGE_MAX_AGE:
                 # Close only the owned Yogiyo page, not the persistent context.
                 # Engine.page() replaces its closed cached page on the next call.
@@ -67,13 +79,14 @@ class YogiyoAdapter:
             opened_at = self.clock()
             self.page = await self.engine.page(KEY, URL)
             self.page_opened_at = opened_at
+            self.page.on("response", self.observe_response)
             status = self.engine.responses.get(KEY)
         else:
             response = await self.page.reload(wait_until="domcontentloaded", timeout=25000)
             status = response.status if response else None
         if status in (403,429):
             raise YogiyoReadError("HTTP_RESTRICTED")
-        await self.guard(self.page, "https://ceo.yogiyo.co.kr", status)
+        await self.checked(self.page, status)
         if urlsplit(self.page.url).path.rstrip("/") != "/reviews":
             raise YogiyoReadError("WRONG_SCREEN")
         # Must be supplied by a verified current portal adapter; default is not enabled.
@@ -96,7 +109,7 @@ class YogiyoAdapter:
             raise YogiyoReadError("ROWS_NOT_LOADED")
         if self.incremental_reader is not None:
             async def verify_guard(page):
-                await self.guard(page, "https://ceo.yogiyo.co.kr")
+                await self.checked(page)
                 if urlsplit(page.url).path.rstrip("/") != "/reviews":
                     raise YogiyoReadError("WRONG_SCREEN")
             return await self.incremental_reader.run(self.page, snap, evidence=evidence, guard=verify_guard)
