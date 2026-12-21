@@ -82,11 +82,80 @@
  }
  window.addEventListener('ks-resend-saved14134',()=>{if(open())void refreshResends()});
  let resendVisible=false;const resendObserver=new MutationObserver(()=>{const v=open();if(v&&!resendVisible)void refreshResends();if(!v&&resendVisible)resendSeq++;resendVisible=v});for(const n of [page,e('realtimeView'),e('app')])resendObserver.observe(n,{attributes:true,attributeFilter:['class']});
- for(const id of ['ksCompFrom59','ksCompTo59','ksCompPlatform59','ksCompState59'])e(id)?.addEventListener('change',()=>{if(open())void refreshResends()});
+ // Shared filters are applied together by the unified list.
  e('logout').addEventListener('click',()=>{resendSeq++;resendRows=[];resendBody.replaceChildren()});
- if(open())void refreshResends();
  window.ksRecookRefresh14102=refresh;window.ksRecookNotify14102=notify;
  let visible=false;const observer=new MutationObserver(()=>{const v=open();if(v&&!visible)void refresh();if(!v&&visible)seq++;visible=v});for(const n of [page,e('realtimeView'),e('app')])observer.observe(n,{attributes:true,attributeFilter:['class']});
- for(const id of ['ksCompFrom59','ksCompTo59','ksCompPlatform59','ksCompState59'])e(id)?.addEventListener('change',()=>{if(open())void refresh()});
+ // Shared filters are applied together by the unified list.
  window.addEventListener('ks-recook-saved14102',()=>{if(open())void refresh()});e('logout').addEventListener('click',()=>{seq++;rows=[];body.replaceChildren();R.clear()});
+
+ // Unified display only. Keep existing query, detail dialogs, RPCs and sales rules.
+ const cancelBody=e('ksCompRows58'),cancelStatus=e('ksCompStatus58'),cancelMore=e('ksCompMore58'),filters=page.querySelector('.ks-comp-filters');
+ if(!cancelBody||!cancelStatus||!cancelMore||!filters)return;
+ const cancelWrap=cancelBody.closest('.ks-comp-table');if(!cancelWrap)return;
+ const unified=node('section');unified.id='ksCompUnifiedView';unified.style.marginTop='12px';
+ const summary=node('p','조회 대기');summary.setAttribute('role','status');
+ const explanation=node('p','취소 보전 및 재조리·재발송을 함께 관리합니다. 정산예정 대상 금액은 실제 보상금이 아닙니다. 가게 부담 재조리는 상품매출 제외.');explanation.className='hint';
+ const kindSelect=node('select');kindSelect.id='ksCompUnifiedKind';kindSelect.setAttribute('aria-label','처리 유형');
+ for(const [value,label] of [['all','전체'],['cancel','취소 보전'],['recook','재조리'],['resend','오배달 재발송']]){const op=node('option',label);op.value=value;kindSelect.append(op)}
+ filters.prepend(field('처리 유형',kindSelect));
+ const tableWrap=node('div');tableWrap.className='ks-comp-table';
+ const mergedTable=node('table');mergedTable.style.minWidth='1080px';const mergedHead=mergedTable.createTHead().insertRow();
+ for(const h of ['발생일','유형','플랫폼','주문번호','부담','대상 금액','확정 보상금','상태','사유','관리'])mergedHead.append(node('th',h));
+ const mergedBody=mergedTable.createTBody();tableWrap.append(mergedTable);
+ let unifiedLimit=50,queued=false;
+ const unifiedMore=button('50건 더 보기',()=>{unifiedLimit+=50;if(['all','cancel'].includes(kindSelect.value)&&!cancelMore.hidden&&!cancelMore.disabled)cancelMore.click();renderUnified()});unifiedMore.hidden=true;
+ unified.append(explanation,summary,tableWrap,unifiedMore);page.append(unified);
+ const style=node('style');style.textContent=`
+ #ksCompPage60 .ksCompUnifiedSource{display:none!important}
+ #ksCompUnifiedView td:nth-child(4),#ksCompUnifiedView td:nth-child(5){text-align:center!important}
+ #ksCompUnifiedView td:nth-child(6),#ksCompUnifiedView td:nth-child(7){text-align:right!important;white-space:nowrap!important;min-width:92px!important;font-variant-numeric:tabular-nums}
+ #ksCompUnifiedView td:nth-child(8){text-align:center}
+ #ksCompUnifiedView td:nth-child(9){text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:145px;max-width:240px}
+ #ksCompUnifiedView td:nth-child(10){text-align:center}
+ #ksCompUnifiedView td:nth-child(2){font-weight:600}
+ #ksCompUnifiedView tr[data-state="approved"] td:nth-child(8){color:var(--ks-blue,#2563eb)}
+ #ksCompUnifiedView tr[data-state="settled"] td:nth-child(8){color:#15803d}
+ #ksCompUnifiedView tr[data-state="rejected"] td:nth-child(8){color:#b91c1c}
+ `;document.head.append(style);
+ for(const source of [cancelWrap,cancelStatus,cancelMore,section,resendSection])source.classList.add('ksCompUnifiedSource');
+ const parseMoney=txt=>{const t=String(txt||'').trim();return /^-?[\d,]+원$/.test(t)?Number(t.replace(/[^\d-]/g,'')):null};
+ const rawText=cell=>String(cell?.textContent||'').trim();
+ const forward=cell=>{const copy=node('span');for(const x of cell.childNodes)copy.append(x.cloneNode(true));const src=[...cell.querySelectorAll('button')],dst=[...copy.querySelectorAll('button')];dst.forEach((b,i)=>b.onclick=()=>{if(src[i]&&!src[i].disabled)src[i].click()});return copy};
+ const reasonCell=value=>{const t=String(value||'').trim();if(!t)return '—';if(Array.from(t).length<=36)return t;const d=node('details');d.className='ks-comp-reason';d.append(node('summary',Array.from(t).slice(0,36).join('')+'…'),node('p',t));return d};
+ function cancelRecords(){
+  return [...cancelBody.rows].filter(tr=>tr.cells.length===8).map((tr,i)=>{const c=[...tr.cells],state=c[5].querySelector('[data-state]')?.dataset.state||'';
+   return {kind:'cancel',date:rawText(c[0]),ordinal:i,state,target:parseMoney(rawText(c[3])),actual:parseMoney(rawText(c[4])),values:[rawText(c[0]),'취소 보전',rawText(c[1]),forward(c[2]),'—',rawText(c[3]),rawText(c[4]),forward(c[5]),forward(c[6]),forward(c[7])]};});
+ }
+ function recookRecords(){return rows.map((r,i)=>{const future=isFuture212(r),date=R.day(r.ordered_at),state=future?'approved':r.status,target=R.gross(r);
+  return {kind:'recook',date,ordinal:i,state,target,actual:r.actual_amount==null?null:Number(r.actual_amount),values:[date,'재조리',R.names[r.channel]||r.channel,button(r.order_id,()=>detail(r),'ks-comp-link'),r.burden==='store'?'가게':R.names[r.channel],fmt(target),r.actual_amount==null?'—':fmt(r.actual_amount),state212(r),reasonCell(r.reason),button(r.status==='approved'&&!window.__storeReadOnly?.()?'처리':'상세',()=>detail(r),'ks-comp-link')]};});}
+ function resendRecords(){return resendRows.map((r,i)=>{const date=R.day(r.occurred_at),state=isFuture212(r)?'approved':r.status,target=r.reference_gross==null?null:Number(r.recognized_gross);
+  return {kind:'resend',date,ordinal:i,state,target,actual:r.actual_amount==null?null:Number(r.actual_amount),values:[date,'오배달 재발송','쿠팡이츠',button((r.original_order_id||'연결 필요')+(r.resend_order_id?' → '+r.resend_order_id:''),()=>resendDetail(r),'ks-comp-link'),'쿠팡이츠',target==null?'연결 필요':fmt(target),r.actual_amount==null?'—':fmt(r.actual_amount),state212(r),'오배달 재발송',button(r.status==='approved'&&!window.__storeReadOnly?.()?'처리':'상세',()=>resendDetail(r),'ks-comp-link')]};});}
+ function renderUnified(){
+  if(!open())return;
+  mergedBody.replaceChildren();
+  if(cancelStatus.textContent==='조회 조건 변경'){summary.textContent='조회 조건 변경 · 조회 버튼을 눌러주세요.';unifiedMore.hidden=true;return;}
+  const wanted=kindSelect.value;
+  const selected=[['cancel',cancelStatus,cancelRecords],['recook',status,recookRecords],['resend',resendStatus,resendRecords]].filter(([k])=>wanted==='all'||wanted===k);
+  const pendingSources=selected.filter(([,st])=>/조회 중|조회 대기|인증 확인/.test(st.textContent||''));
+  const failedSources=selected.filter(([,st])=>/실패|연결되지 않았습니다|설치 필요/.test(st.textContent||''));
+  const ready=selected.filter(x=>!pendingSources.includes(x)&&!failedSources.includes(x));
+  const all=ready.flatMap(([, ,fn])=>fn()).sort((a,b)=>b.date.localeCompare(a.date)||a.kind.localeCompare(b.kind)||a.ordinal-b.ordinal);
+  for(const r of all.slice(0,unifiedLimit)){const tr=mergedBody.insertRow();tr.dataset.state=r.state;for(const v of r.values){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v}}
+  if(!all.length){const td=mergedBody.insertRow().insertCell();td.colSpan=10;td.textContent=pendingSources.length?'조회 중…':failedSources.length?'조회 오류 · 다시 조회해 주세요.':'조회 조건에 해당하는 내역이 없습니다.'}
+  const waiting=all.filter(r=>r.state==='approved'),confirmed=all.filter(r=>r.state==='settled'),checking=all.filter(r=>r.state==='pending');
+  const targets=waiting.reduce((n,r)=>n+(r.actual??r.target??0),0),paid=confirmed.reduce((n,r)=>n+(r.actual??0),0);
+  const moreCancel=['all','cancel'].includes(wanted)&&!cancelMore.hidden;
+  summary.textContent=all.length+'건 조회 · 검토중 '+checking.length+'건 · 정산예정 '+waiting.length+'건 / '+fmt(targets)+' · 정산완료 '+confirmed.length+'건 / '+fmt(paid)+(waiting.some(r=>r.actual==null&&r.target==null)?' · 금액 미확인 포함':'')+(moreCancel?' · 조회된 내역 기준':'')+(pendingSources.length?' · 일부 조회 중':'')+(failedSources.length?' · '+failedSources.map(([,st])=>st.textContent).join(' / '):'');
+  unifiedMore.hidden=all.length<=unifiedLimit&&!moreCancel;unifiedMore.disabled=moreCancel&&cancelMore.disabled;
+ }
+ function scheduleUnified(){if(queued)return;queued=true;queueMicrotask(()=>{queued=false;renderUnified()})}
+ const observerUnified=new MutationObserver(scheduleUnified);
+ for(const n of [cancelBody,cancelStatus,cancelMore,status,resendStatus])observerUnified.observe(n,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','disabled']});
+ kindSelect.addEventListener('change',()=>{unifiedLimit=50;renderUnified()});
+ filters.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||!['조회','초기화'].includes(b.textContent.trim()))return;unifiedLimit=50;if(b.textContent.trim()==='초기화')kindSelect.value='all';void refresh();void refreshResends();scheduleUnified()});
+ e('logout').addEventListener('click',()=>{mergedBody.replaceChildren();summary.textContent='조회 대기';unifiedLimit=50;kindSelect.value='all'});
+ const unifiedVisibility=new MutationObserver(()=>{if(open())scheduleUnified();else{mergedBody.replaceChildren();unifiedLimit=50}});
+ for(const n of [page,e('realtimeView'),e('app')])unifiedVisibility.observe(n,{attributes:true,attributeFilter:['class']});
+ if(open()){void refresh();void refreshResends();scheduleUnified()}
 })();
