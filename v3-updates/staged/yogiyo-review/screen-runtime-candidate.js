@@ -25,10 +25,12 @@ module.exports=(function screenRuntime(){
     const body=doc.body;
     if(!body)return {code:'BODY_NOT_READY'};
     const bodyText=body.innerText||'';
-    const controls=[...doc.querySelectorAll('button,[role=button],[role=tab],select,option,input[type=radio],[aria-selected],[aria-pressed]')].filter(visible);
-    const all=controls.filter(e=>/^전체\s*\([\d,]+\)$/.test(text(e)));
-    const latest=controls.filter(e=>text(e)==='최신순');
-    const stores=[...doc.querySelectorAll('header *,nav *,aside *,[role=banner] *,button,[role=button],[role=combobox]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&/\bID\.?\s*1521681\b/.test(text(e)));
+    const filters=[...doc.querySelectorAll('[class*="FilterSet__Container-"]')].filter(visible);
+    const filter=filters.length===1?filters[0]:null;
+    const all=filter?[...filter.querySelectorAll('li[class*="InnerTab__TabItem-"]')].filter(e=>visible(e)&&/^전체\s*\([\d,]+\)$/.test(text(e))):[];
+    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&[...e.options].some(o=>text(o)==='최신순')):[];
+    const latest=selects.length===1?selects[0].selectedOptions[0]:null;
+    const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
     const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
     const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
     const lifetime=(bodyText.match(/(?:^|\n)\s*리뷰\s+([\d,]+)\s*(?:\n|$)/)||[])[1];
@@ -39,10 +41,10 @@ module.exports=(function screenRuntime(){
     return {origin:loc.origin,path:loc.pathname.replace(/\/$/,''),
       restricted:/비정상\s*동작|접근(?:이)?\s*제한|접속(?:이)?\s*제한|과도한\s*요청|too many requests|access denied|forbidden/i.test(bodyText),
       loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
-      selectedShopId:stores.length?STORE:null,
+      selectedShopId:stores.length===1?STORE:null,
       allSelected:all.length===1&&active(all[0]),
-      sortLabel:latest.length===1?text(latest[0]):null,
-      sortVerified:latest.length===1&&active(latest[0]),
+      sortLabel:latest?text(latest):null,
+      sortVerified:!!latest&&latest.selected===true&&text(latest)==='최신순',
       rangeLabel:ranges.length===1?ranges[0]:'',
       periodLabel:all.length===1?text(all[0]):'',
       unansweredLabel:unanswered.length===1?unanswered[0]:'',
