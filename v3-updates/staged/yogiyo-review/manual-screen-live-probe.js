@@ -1,5 +1,5 @@
-/* Read-only manual probe: no clicks, navigation, scrolling, network or DB writes.
-   No review IDs, customer names, review text, or reply text are returned. */
+/* Read-only diagnostic, no clicks, navigation, scrolling, network or DB writes.
+No review IDs, customer names, review text, or reply text are returned. */
 (()=>{const previous=globalThis.KSYogiyoCore;try{
 /* V1.6.0 pilot: pure DOM helpers. No network, no persistent timers. */
 (()=>{
@@ -10,9 +10,13 @@ const ids=s=>[...String(s).matchAll(/리뷰\s*ID\s*[:：]?\s*(\d{5,20})(?!\d)/gi
 const visible=e=>!!e&&e.getClientRects().length>0&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
 const buttons=(root,label)=>[...root.querySelectorAll('button,[role="button"]')].filter(e=>visible(e)&&norm(txt(e))===label);
 function cards(root=document){
- const labels=[...root.querySelectorAll('body *')].filter(e=>e.children.length===0&&/리뷰\s*ID/i.test(norm(txt(e))));
  const map=new Map();
- for(const label of labels){let best=null;for(let e=label.parentElement;e&&e!==document.body;e=e.parentElement){const t=txt(e),keys=ids(t);if(new Set(keys).size>1)break;if(keys.length===1&&/주문\s*메뉴/.test(t)&&(/댓글쓰기|도움이 되었어요|사장님/.test(t))){if(/(?:\*{2,}|별점|\b[0-5]\s*점)/.test(t)||/\d+\s*(?:분|시간|일)\s*전|\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}/.test(t)){best=e;break;}}}if(best){const id=ids(txt(best))[0];if(!map.has(id))map.set(id,best);}}
+ for(const card of root.querySelectorAll('[class*="ReviewItem__Container-"]')){
+  const keys=ids(txt(card));
+  if(keys.length!==1)throw Error('REVIEW_CARD_ID_UNVERIFIED');
+  if(map.has(keys[0]))throw Error('REVIEW_CARD_DUPLICATE');
+  map.set(keys[0],card);
+ }
  return map;
 }
 function dateOf(s,now=new Date()){
@@ -22,14 +26,12 @@ function dateOf(s,now=new Date()){
  if(v==='어제')return kst(new Date(+now-86400000));
  const rel=v.match(/^(\d+)\s*(분|시간|일)\s*전$/);return rel?kst(new Date(+now-Number(rel[1])*({분:60000,시간:3600000,일:86400000}[rel[2]]))):null;
 }
-function yellow(c){const m=String(c).match(/rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/);return !!m&&+m[1]>=200&&+m[2]>=115&&+m[2]<=230&&+m[3]<=115&&+m[1]>=+m[2];}
 function ratingOf(card){
- const out=new Set();for(const e of card.querySelectorAll('[aria-label],[title]')){for(const a of ['aria-label','title']){const s=e.getAttribute(a)||'';const m=s.match(/(?:별점|평점)\s*[:：]?\s*([1-5])(?:\s*점|\s*\/\s*5|$)|^([1-5])\s*(?:점|out of 5)$/i);if(m)out.add(Number(m[1]||m[2]));}}if(out.size===1)return [...out][0];if(out.size>1)return null;
- const glyph=(txt(card).match(/★{1,5}/g)||[]);if(glyph.length===1)return glyph[0].length;
- const icons=[...card.querySelectorAll('svg')].filter(s=>[...s.querySelectorAll('path,polygon,use,circle')].some(p=>yellow(getComputedStyle(p).fill)||yellow(getComputedStyle(p).color)));
- // Only count a compact, aligned group of 1–5 yellow icons; avoid unrelated colored SVGs.
- if(icons.length>=1&&icons.length<=5){const r=icons.map(e=>e.getBoundingClientRect());if(r.every(x=>x.width<=32&&x.height<=32&&Math.abs(x.top-r[0].top)<=5)&&r.every((x,i)=>!i||x.left>r[i-1].left))return icons.length;}
- return null;
+ // The real portal exposes the numeric rating on the dedicated StarRate element.
+ const stars=[...card.querySelectorAll('[role="img"][class*="StarRate__Container-"]')];
+ if(stars.length!==1)return null;
+ const m=(stars[0].getAttribute('aria-label')||'').match(/^rating:\s*([1-5])\s+of\s+5$/i);
+ return m?Number(m[1]):null;
 }
 function photoCount(card){
  // Confirmed by the owner-provided V1.6.3 structure report. Do not count unrelated images.
@@ -146,10 +148,21 @@ module.exports=(function screenRuntime(){
     const body=doc.body;
     if(!body)return {code:'BODY_NOT_READY'};
     const bodyText=body.innerText||'';
-    const controls=[...doc.querySelectorAll('button,[role=button],[role=tab],select,option,input[type=radio],[aria-selected],[aria-pressed]')].filter(visible);
-    const all=controls.filter(e=>/^전체\s*\([\d,]+\)$/.test(text(e)));
-    const latest=controls.filter(e=>text(e)==='최신순');
-    const stores=[...doc.querySelectorAll('header *,nav *,aside *,[role=banner] *,button,[role=button],[role=combobox]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&/\bID\.?\s*1521681\b/.test(text(e)));
+    const filters=[...doc.querySelectorAll('[class*="FilterSet__Container-"]')].filter(visible);
+    const filter=filters.length===1?filters[0]:null;
+    const all=filter?[...filter.querySelectorAll('li[class*="InnerTab__TabItem-"]')].filter(e=>visible(e)&&/^전체\s*\([\d,]+\)$/.test(text(e))):[];
+    const pending=filter?[...filter.querySelectorAll('li[class*="InnerTab__TabItem-"]')].filter(e=>visible(e)&&/^미답변\s*\([\d,]+\)$/.test(text(e))):[];
+    // Observed active/inactive class tokens and contrasting backgrounds, 2026-12-21.
+    // Do not guess a new class mapping if the portal restyles the tabs.
+    const allSelected=all.length===1&&pending.length===1&&(
+      (active(all[0])&&!active(pending[0]))||
+      (!active(pending[0])&&all[0].classList.contains('expvkr')&&pending[0].classList.contains('bzuUxY')&&
+       getComputedStyle(all[0]).backgroundColor==='rgb(255, 255, 255)'&&
+       getComputedStyle(pending[0]).backgroundColor==='rgba(0, 0, 0, 0)')
+    );
+    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&[...e.options].some(o=>text(o)==='최신순')):[];
+    const latest=selects.length===1?selects[0].selectedOptions[0]:null;
+    const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
     const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
     const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
     const lifetime=(bodyText.match(/(?:^|\n)\s*리뷰\s+([\d,]+)\s*(?:\n|$)/)||[])[1];
@@ -160,13 +173,13 @@ module.exports=(function screenRuntime(){
     return {origin:loc.origin,path:loc.pathname.replace(/\/$/,''),
       restricted:/비정상\s*동작|접근(?:이)?\s*제한|접속(?:이)?\s*제한|과도한\s*요청|too many requests|access denied|forbidden/i.test(bodyText),
       loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
-      selectedShopId:stores.length?STORE:null,
-      allSelected:all.length===1&&active(all[0]),
-      sortLabel:latest.length===1?text(latest[0]):null,
-      sortVerified:latest.length===1&&active(latest[0]),
+      selectedShopId:stores.length===1?STORE:null,
+      allSelected,
+      sortLabel:latest?text(latest):null,
+      sortVerified:!!latest&&latest.selected===true&&text(latest)==='최신순',
       rangeLabel:ranges.length===1?ranges[0]:'',
       periodLabel:all.length===1?text(all[0]):'',
-      unansweredLabel:unanswered.length===1?unanswered[0]:'',
+      unansweredLabel:pending.length===1?text(pending[0]):'',
       lifetimeLabel:lifetime?'리뷰 '+lifetime:'',
       editorOpen,dialogOpen,atTop:!!scroller&&Math.abs(scroller.scrollTop)<2};
   }
@@ -198,8 +211,8 @@ const core=globalThis.KSYogiyoCore;
 const e=runtime.evidence(core);
 const proof=e.code?e:contract.verifyEvidence(e,today,'1521681');
 const rows=core.snapshot();
-const warnings={};for(const r of rows)for(const w of r.warnings||[])warnings[w]=(warnings[w]||0)+1;
+const warnings={},ratings={};for(const r of rows){for(const w of r.warnings||[])warnings[w]=(warnings[w]||0)+1;ratings[r.rating??'unknown']=(ratings[r.rating??'unknown']||0)+1;}
 const verified=runtime.inspect(core,contract,today);
-const result={code:verified.code,screen:proof.code,today,expected:proof.expected??null,detected:rows.length,all_selected:e.allSelected===true,latest_verified:e.sortVerified===true,store_verified:e.selectedShopId==='1521681',at_top:e.atTop===true,range_start:proof.range_start??null,range_end:proof.range_end??null,warnings,answered:rows.filter(r=>r.reply_status==='answered').length,unanswered:rows.filter(r=>r.reply_status==='unanswered').length,unknown:rows.filter(r=>r.reply_status==='unknown').length,db_write:false,portal_write:false};
+const result={code:verified.code,screen:proof.code,today,expected:core.total(),detected:rows.length,all_selected:e.allSelected===true,latest_verified:e.sortVerified===true,store_verified:e.selectedShopId==='1521681',at_top:e.atTop===true,range_start:proof.range_start??null,range_end:proof.range_end??null,warnings,ratings,answered:rows.filter(r=>r.reply_status==='answered').length,unanswered:rows.filter(r=>r.reply_status==='unanswered').length,unknown:rows.filter(r=>r.reply_status==='unknown').length,db_write:false,portal_write:false};
 console.log(JSON.stringify(result,null,2));return result;
-}catch(e){return {code:'PROBE_ERROR',type:e?.name||'Error',db_write:false,portal_write:false};}finally{if(previous===undefined)delete globalThis.KSYogiyoCore;else globalThis.KSYogiyoCore=previous;}})();
+}catch(e){const result={code:'PROBE_ERROR',type:e?.name||'Error',db_write:false,portal_write:false};console.log(JSON.stringify(result));return result;}finally{if(previous===undefined)delete globalThis.KSYogiyoCore;else globalThis.KSYogiyoCore=previous;}})();
