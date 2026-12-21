@@ -21,6 +21,31 @@ module.exports=(function screenRuntime(){
     if(chain.length>1||chain.length===1&&root&&root.scrollHeight>root.clientHeight+4)return null;
     return chain[0]||root;
   }
+  // Read the selected period from the unique filter container only.
+  function periodCandidates(filter){
+    if(!filter)return [];
+    const range=/(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*[~～〜–—-]\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)/g;
+    const single=/^\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*$/;
+    const canonical=x=>x.replace(/\s+/g,'').replace(/[\/-]/g,'.').replace(/\.$/,'');
+    const out=new Set(), fields=[];
+    const add=x=>{
+      for(const m of String(x||'').matchAll(range))out.add(canonical(m[1])+' ~ '+canonical(m[2]));
+    };
+    add(filter.innerText);
+    for(const el of filter.querySelectorAll('input,button,[role="button"],[aria-label],[title]')){
+      if(!visible(el))continue;
+      if(el.tagName==='INPUT'&&['text','date','search'].includes(el.type)){
+        add(el.value);
+        const m=String(el.value||'').match(single);
+        if(m)fields.push(canonical(m[1]));
+      }
+      add(el.getAttribute('aria-label'));add(el.getAttribute('title'));
+      if(el.tagName==='BUTTON'||el.getAttribute('role')==='button')add(el.innerText);
+    }
+    if(fields.length===2)out.add(fields.join(' ~ '));
+    else if(fields.length!==0&&out.size===0)return [];
+    return [...out];
+  }
   function evidence(core,doc=document,loc=location){
     const body=doc.body;
     if(!body)return {code:'BODY_NOT_READY'};
@@ -44,7 +69,7 @@ module.exports=(function screenRuntime(){
     const sortSelect=selects.length===1?selects[0]:null;
     const latest=sortSelect&&sortSelect.selectedIndex>=0?sortSelect.options[sortSelect.selectedIndex]:null;
     const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
-    const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
+    const ranges=periodCandidates(filter);
     const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
     const lifetime=(bodyText.match(/(?:^|\n)\s*리뷰\s+([\d,]+)\s*(?:\n|$)/)||[])[1];
     const editorOpen=[...doc.querySelectorAll('textarea,[contenteditable=true],[role=textbox]')].some(visible);
@@ -87,5 +112,5 @@ module.exports=(function screenRuntime(){
     else return {code:'SCROLL_MODE_INVALID'};
     return {code:'SCROLL_MOVED',before,after:scroller.scrollTop};
   }
-  return {evidence,inspect,move,scrollContainer};
+  return {evidence,inspect,move,scrollContainer,periodCandidates};
 })();
