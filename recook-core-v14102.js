@@ -1,6 +1,6 @@
 (()=>{
  const table='order_recooks_combined_v14135',cutoff='2026-12-01',day=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:'Asia/Seoul'}),today=()=>day(Date.now()),next=d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10),cache=new Map();
- const names={baemin:'배민',coupang:'쿠팡이츠',yogiyo:'요기요'},labels={approved:'정산예정',settled:'정산완료',rejected:'보전불가',store:'가게 부담'};
+ const names={baemin:'배민',coupang:'쿠팡이츠',yogiyo:'요기요'},labels={unsubmitted:'신청 전',pending:'검토중',approved:'정산예정',settled:'정산완료',rejected:'보전불가',store:'가게 부담'};
  const missing=e=>['42P01','PGRST205','PGRST202'].includes(String(e?.code));
  const active=r=>r.burden==='platform'&&['approved','settled'].includes(r.status);
  const gross=r=>active(r)?Number(r.gross):0;
