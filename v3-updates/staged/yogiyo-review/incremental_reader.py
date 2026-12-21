@@ -42,6 +42,19 @@ class IncrementalReader:
             sync = (now-last_dt).total_seconds() >= SYNC_SECONDS
         cutoff = (now.astimezone(KST).date()-timedelta(days=2)).isoformat() if sync else None
         expected = first.get("expected")
+        if type(expected) is not int or expected < 0:
+            raise ScanError("TOTAL_OR_LAYOUT_CHANGED")
+        # The real screen contract supplies the observed period and total.
+        # Do not advance a checkpoint if midnight or a filter change invalidates them.
+        period = (evidence.get("range_start"), evidence.get("range_end"))
+        strict_period = any(v is not None for v in period)
+        if strict_period:
+            if not all(isinstance(v, str) for v in period) or period[1] != now.astimezone(KST).date().isoformat():
+                raise ScanError("DATE_RANGE_NOT_CURRENT")
+            if evidence.get("expected") != expected:
+                raise ScanError("TOTAL_OR_LAYOUT_CHANGED")
+            if sync and period[0] > cutoff:
+                raise ScanError("SYNC_RANGE_INCOMPLETE")
         options = {"expected":expected,"anchor":checkpoint.get("anchor"),"knownIds":state["knownIds"],"cutoff":cutoff,"atTop":True}
         windows = []
         started = self.monotonic()
@@ -53,6 +66,12 @@ class IncrementalReader:
             proof = await self.verify_window(page)
             if not all(proof.get(k) is True for k in ("store_verified","all_reviews","latest_order")):
                 raise ScanError("WINDOW_UNVERIFIED")
+            if strict_period and (
+                (proof.get("range_start"), proof.get("range_end")) != period
+                or proof.get("expected") != expected
+                or self.clock().astimezone(KST).date().isoformat() != period[1]
+            ):
+                raise ScanError("DATE_OR_FILTER_CHANGED")
             if not isinstance(snap,dict) or type(snap.get("expected")) is not int or snap["expected"] != expected or not isinstance(snap.get("rows"),list):
                 raise ScanError("TOTAL_OR_LAYOUT_CHANGED")
             windows.append(snap["rows"])
@@ -62,6 +81,13 @@ class IncrementalReader:
             if plan.get("ready") is True:
                 # Final guard prevents committing a scan after the screen is restricted.
                 await guard(page)
+                if strict_period:
+                    final_proof = await self.verify_window(page)
+                    if (not all(final_proof.get(k) is True for k in ("store_verified","all_reviews","latest_order"))
+                        or (final_proof.get("range_start"), final_proof.get("range_end")) != period
+                        or final_proof.get("expected") != expected
+                        or self.clock().astimezone(KST).date().isoformat() != period[1]):
+                        raise ScanError("DATE_OR_FILTER_CHANGED")
                 if self.monotonic()-started > self.max_seconds:
                     raise ScanError("SCAN_TIME_LIMIT")
                 return await self.commit(windows=windows, expected=expected, known_ids=state["knownIds"],
