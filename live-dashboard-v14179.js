@@ -118,6 +118,12 @@
   }
   const groupLabel=g=>String(g.from).padStart(2,'0')+':00 ~ '+String(g.to).padStart(2,'0')+':00';
   const grouped=(hours,groups,limit)=>hours?groups.map(g=>g.from*3600000>=limit?null:hours.slice(g.from,g.to).reduce((a,b)=>a+b,0)):null;
+  function rangeTotals(v,p,partial,a,b){
+    const lo=Math.min(a,b),hi=Math.max(a,b);
+    const sum=values=>{const items=values?.slice(lo,hi+1).filter(n=>n!=null);return items?.length?items.reduce((s,n)=>s+n,0):null;};
+    return {lo,hi,actual:sum(v),full:sum(p),prior:sum(partial)};
+  }
+  let salesRange=null;
   async function readPages(db,owner,table,columns,order,dates,signal){
     if(!dates.length)return [];
     const ranges=dates.map(d=>[new Date(start(d)).toISOString(),new Date(start(d)+DAY).toISOString()]);
@@ -222,7 +228,7 @@
     return {sales:Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null,message:Number.isSafeInteger(v)&&v>0&&v<=100000000?'':'저장된 AI 예측 없음 · AI 경영관리에서 분석 실행'};
   }
   function invalidate(){cache.clear();settlementDiscountCache.clear();}
-  function reset(){root.__ksLiveProfitSnapshot284=null;invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='twoWeeks';scope='';hideTip();}
+  function reset(){root.__ksLiveProfitSnapshot284=null;invalidate();ai=null;aiProvider236='gemini';aiEpoch236++;gptCache236.clear();gptFlights236.clear();currentMount=null;selection='all';groupMode='1';compareMode='twoWeeks';scope='';salesRange=null;hideTip();}
   function style(){
     if(document.getElementById('ks1491style'))return;
     const s=el('style');s.id='ks1491style';s.textContent=`
@@ -300,7 +306,7 @@
   function draw(ctx){
     const {db,owner,d,rows,history:hist,limit,walkKnown,historyOK,walkRows,alive,renderBreakdowns}=ctx;
     if(!alive())return;style();hideTip();
-    const mountScope=JSON.stringify([owner,d]);if(scope!==mountScope){scope=mountScope;selection='all';compareMode=defaultCompareMode260(d);}
+    const mountScope=JSON.stringify([owner,d]);if(scope!==mountScope){scope=mountScope;selection='all';salesRange=null;compareMode=defaultCompareMode260(d);}
     const stats=document.getElementById('plStats'),tables=document.getElementById('plTables');
     const old=tables.querySelector('.ks-viz-grid,.ks1491grid');if(!old)return;
     const s=summarize(rows,d,limit),ds=summarize(rows,d,limit,'delivery');
@@ -347,7 +353,7 @@
     }
     function hourly(){
       hour.replaceChildren();const cc=selectedComparison(rows,d,hist,limit,selection,compareMode),groups=timeGroups(groupMode),v=grouped(cc.current.hours,groups,limit),compareDate=cc.dateText,compareLabel=cc.label,comparison=cc.full,p=grouped(comparison?.hours,groups,DAY),partial=grouped(cc.prior?.hours,groups,limit);
-      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일 막대와 선택한 비교일의 종일 매출 선을 비교합니다. 진행 중인 시간 묶음은 도움말에서 비교일 동시간 금액도 확인할 수 있습니다.');
+      const head=add(hour,'div','ks1491head'),h=add(head,'h3','',selection==='all'?'시간대별 매출':CHANNELS.find(x=>x[0]===selection)[1]+' 시간대별 매출');info(h,'당일 막대와 선택한 비교일의 종일 매출 선을 비교합니다. 그래프를 좌우로 드래그하면 선택 구간 합산 매출을 확인할 수 있습니다. 진행 중인 시간 묶음은 비교일 동시간 금액도 표시합니다.');
       const lg=add(head,'div','ks1491legend');for(const [cl,label,show] of [['','당일',true],['prev',compareLabel+'(종일)',!!p]])if(show){const x=add(lg,'span');add(x,'i',cl);x.append(document.createTextNode(label));}
       const controls=add(hour,'div','ks1494groups');add(controls,'span','ks170compareLabel','비교 기준 · '+compareLabel+' ('+compareDate+')');const sel=add(controls,'select');sel.setAttribute('aria-label','시간대 묶음');for(const [k,label] of groupModes){const o=add(sel,'option','',label);o.value=k;}sel.value=groupMode;sel.onchange=()=>changeGroup(sel.value);
       const maxValue=Math.max(1,...v.map(x=>x??0),...(p||[]).map(x=>x??0)),step=Math.max(1,Math.pow(10,Math.floor(Math.log10(maxValue)))/2),max=Math.ceil(maxValue/step)*step;
@@ -361,6 +367,85 @@
       }
       if(p){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+groups.length*10+' 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','ks1491line');svg.setAttribute('aria-hidden','true');const points=p.map((n,i)=>n==null?null:(i*10+5)+','+(100-100*n/max)).filter(Boolean).join(' ');if(points){for(const [stroke,width] of [['#ffffff',3],['#7967cc',1.5]]){const line=document.createElementNS(ns,'polyline');for(const [k,v] of Object.entries({points,fill:'none',stroke,'stroke-width':width,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','stroke-linecap':'round'}))line.setAttribute(k,v);svg.append(line);}if(p.filter(n=>n!=null).length===1){const dot=document.createElementNS(ns,'circle');dot.setAttribute('cx','5');dot.setAttribute('cy',String(100-100*p[0]/max));dot.setAttribute('r','0.9');dot.setAttribute('fill','#7967cc');svg.append(dot);}plot.append(svg);}}
       const labels=add(hour,'div','ks1491hours');labels.style.gridTemplateColumns='repeat('+groups.length+',minmax(0,1fr))';labels.dataset.group=groupMode;groups.forEach((g,i)=>{const b=add(labels,'button','',g.label);b.type='button';bindTip(b,msg(g,i));});
+      // Use the existing chart values; no additional queries. Keep the range on live refresh.
+      const rangeKey=JSON.stringify([scope,groupMode]);
+      const bars=Array.from(plot.querySelectorAll('button'));
+      plot.style.touchAction='pan-y';plot.style.userSelect='none';plot.style.cursor='crosshair';
+      bars.forEach(b=>{b.style.cursor='crosshair';b.style.touchAction='pan-y';});
+      const hint=add(hour,'p','ks1491muted','그래프를 좌우로 드래그하면 구간 합산 매출이 표시됩니다.');
+      hint.style.margin='5px 0 0';
+      const panel=add(hour,'div','ks1491rangeSummary');
+      panel.hidden=true;panel.style.cssText='margin-top:8px;padding:9px 10px;border:1px solid #b7cdfa;border-radius:9px;background:var(--ks-soft,#f1f6ff);font-size:12px;line-height:1.5';
+      const row=add(panel,'div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
+      const rangeTitle=add(row,'strong');
+      const clear=add(row,'button','secondary','해제');clear.type='button';clear.style.cssText='font-size:11px;min-height:24px;padding:2px 8px';
+      const amounts=add(panel,'div');amounts.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:3px 13px;margin-top:4px';amounts.setAttribute('aria-live','polite');
+      const clock=h=>String(h).padStart(2,'0')+':00';
+      function paintRange(a,b){
+        const t=rangeTotals(v,p,partial,a,b);
+        salesRange={key:rangeKey,a:t.lo,b:t.hi};
+        bars.forEach((bar,i)=>{const chosen=i>=t.lo&&i<=t.hi;bar.style.setProperty('background',chosen?'rgba(59,130,246,.14)':'transparent','important');bar.setAttribute('aria-pressed',String(chosen));});
+        rangeTitle.textContent=clock(groups[t.lo].from)+' ~ '+clock(groups[t.hi].to)+' 합산 매출';
+        amounts.replaceChildren();
+        add(amounts,'strong','','당일 '+money(t.actual));
+        add(amounts,'span','',compareLabel+' '+money(t.full));
+        const incomplete=groups[t.hi].to*3600000>limit;
+        if(incomplete&&t.prior!=null)add(amounts,'span','','비교일 동시간 '+money(t.prior));
+        const comparable=incomplete?t.prior:t.full;
+        if(t.actual!=null&&comparable!=null){
+          const delta=t.actual-comparable,rate=comparable>0?delta/comparable*100:null;
+          const sign=n=>n>0?'+':'';
+          const deltaNode=add(amounts,'strong','',(incomplete?'동시간 대비 ':'대비 ')+sign(delta)+money(delta)+(rate==null?'':' ('+sign(rate)+rate.toFixed(1)+'%)'));
+          deltaNode.style.color=delta>0?'#176b40':delta<0?'#b42318':'';
+        }
+        if(incomplete)add(amounts,'span','',t.actual==null?'미도래 시간대 · 당일 매출 없음':'당일 현재 시각까지 집계');
+        panel.hidden=false;hint.hidden=true;
+      }
+      function clearRange(){
+        salesRange=null;panel.hidden=true;hint.hidden=false;hideTip();
+        bars.forEach(bar=>{bar.style.setProperty('background','transparent','important');bar.setAttribute('aria-pressed','false');});
+      }
+      clear.onclick=clearRange;
+      if(salesRange?.key===rangeKey&&salesRange.b<groups.length)paintRange(salesRange.a,salesRange.b);
+      else if(salesRange)clearRange();
+      let gesture=null,suppressClick=false;
+      const indexAt=x=>{
+        const rect=plot.getBoundingClientRect();
+        return Math.max(0,Math.min(groups.length-1,Math.floor((x-rect.left)/Math.max(rect.width,1)*groups.length)));
+      };
+      plot.addEventListener('pointerdown',e=>{
+        if(!e.isPrimary||e.button!==0)return;
+        suppressClick=false;gesture={id:e.pointerId,x:e.clientX,y:e.clientY,start:indexAt(e.clientX),last:null,drag:false};
+      });
+      plot.addEventListener('pointermove',e=>{
+        if(!gesture||gesture.id!==e.pointerId)return;
+        const dx=Math.abs(e.clientX-gesture.x),dy=Math.abs(e.clientY-gesture.y);
+        if(!gesture.drag){
+          if(dx<6||dx<dy)return;
+          gesture.drag=true;suppressClick=true;hideTip();
+          try{plot.setPointerCapture(e.pointerId);}catch{}
+        }
+        e.stopPropagation();hideTip();
+        const idx=indexAt(e.clientX);
+        if(gesture.last!==idx){gesture.last=idx;paintRange(gesture.start,idx);}
+      },true);
+      plot.addEventListener('pointerup',e=>{
+        if(!gesture||gesture.id!==e.pointerId)return;
+        if(gesture.drag){paintRange(gesture.start,indexAt(e.clientX));hideTip();e.preventDefault();}
+        gesture=null;
+      });
+      plot.addEventListener('pointercancel',()=>{gesture=null;hideTip();});
+      plot.addEventListener('lostpointercapture',()=>{gesture=null;});
+      plot.addEventListener('pointerleave',()=>{if(gesture&&!gesture.drag)gesture=null;});
+      plot.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();hideTip();suppressClick=false;}},true);
+      plot.addEventListener('keydown',e=>{
+        if(e.key==='Escape'){clearRange();return;}
+        if(!e.shiftKey||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+        const i=bars.indexOf(e.target);if(i<0)return;
+        e.preventDefault();hideTip();const next=Math.max(0,Math.min(groups.length-1,i+(e.key==='ArrowLeft'?-1:1)));
+        const anchor=salesRange?.key===rangeKey?(i===salesRange.a?salesRange.b:salesRange.a):i;
+        bars[next].focus();hideTip();paintRange(anchor,next);
+      });
       if(!historyOK)add(hour,'p','ks1491muted','비교 자료 조회 실패 · 현재 매출만 표시');else if(!comparison)add(hour,'p','ks1491muted',compareDate+' 시간대별 수집 자료 없음 · 현재 매출만 표시');
     }
     function changeGroup(value){if(!groupModes.some(([k])=>k===value))return;groupMode=value;hideTip();hourly();breakdowns();}
@@ -395,6 +480,6 @@
     const prepared=await prepare({db,owner,d,delivery});
     return commit(prepared,{alive,renderBreakdowns});
   }
-  const api={render,prepare,commit,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,selectedComparison,readPages,history,readSavedAI,timeGroups,groupLabel,grouped};
+  const api={render,prepare,commit,setAI,invalidate,reset,historyDays,adjusted,walkin,summarize,comparisons,selectedComparison,readPages,history,readSavedAI,timeGroups,groupLabel,grouped,rangeTotals};
   root.ksLiveDashboard1491=api;return api;
 })(globalThis);
