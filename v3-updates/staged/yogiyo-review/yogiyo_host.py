@@ -17,7 +17,7 @@ MIN_IDLE_SECONDS = 180
 
 def build_runtime(engine, guard, *, state_directory, version, screen=None,
                   enabled=False, portal_permission_confirmed=False,
-                  order_rpc_verified=False, probe_only=False, clock=None):
+                  order_rpc_verified=False, probe_only=False, expected_owner=None, clock=None):
     # Until the real portal and RPC have been verified, this returns None.
     if not (enabled and portal_permission_confirmed and order_rpc_verified):
         return None
@@ -38,8 +38,13 @@ def build_runtime(engine, guard, *, state_directory, version, screen=None,
             raise RuntimeError("MANAGEMENT_NOT_READY")
     callbacks=ManagementCallbacks(get_page=get_management_page,guard=guard_management,
                                   checkpoints=Checkpoints(Path(state_directory)/"yogiyo-checkpoints"))
-    async def load_probe():
+    async def load_owned():
         state = await callbacks.load_state()
+        if expected_owner is not None and state.get('owner') != expected_owner:
+            raise RuntimeError('YOGIYO_OWNER_CHANGED')
+        return state
+    async def load_probe():
+        state = await load_owned()
         # Force full current-window coverage in probe mode; no checkpoint is changed.
         return {**state, "checkpoint": {"anchor": None, "lastSync": None}}
     async def commit_probe(*, windows, expected, known_ids, checkpoint, cutoff, observed_at):
@@ -77,7 +82,7 @@ def build_runtime(engine, guard, *, state_directory, version, screen=None,
         if not isinstance(result,dict) or result.get("code")!="YOGIYO_PROBE_VERIFIED":
             return {"code":"YOGIYO_SCAN_UNVERIFIED","reason":result.get("code","PROBE_RESULT_UNVERIFIED") if isinstance(result,dict) else "PROBE_RESULT_UNVERIFIED"}
         return {**result,"seen":len(rows),"changed":0,"checkpointAdvanced":False}
-    reader=IncrementalReader(load_state=load_probe if probe_only else callbacks.load_state,advance=screen.advance,
+    reader=IncrementalReader(load_state=load_probe if probe_only else load_owned,advance=screen.advance,
                              verify_window=screen.verify_window,commit=commit_probe if probe_only else callbacks.commit)
     kw={} if clock is None else {"clock":clock}
     adapter=YogiyoAdapter(engine,guard,screen.verify_screen,enabled=True,
