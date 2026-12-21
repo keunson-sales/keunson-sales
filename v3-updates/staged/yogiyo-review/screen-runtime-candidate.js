@@ -24,27 +24,15 @@ module.exports=(function screenRuntime(){
   // Read the selected period from the unique filter container only.
   function periodCandidates(filter){
     if(!filter)return [];
-    const range=/(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*[~～〜–—-]\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)/g;
-    const single=/^\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*$/;
+    // Actual Yogiyo filter (2026-12-21): a unique CustomTextField input
+    // holds the range; its text is absent from innerText.
+    const inputs=[...filter.querySelectorAll('input[type="text"][class*="CustomTextField__NativeInput-"]')];
+    if(inputs.length!==1)return [];
+    const value=String(inputs[0].value||'');
+    const m=value.match(/^\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*[~～〜–—-]\s*(\d{4}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2}\.?)\s*$/);
+    if(!m)return [];
     const canonical=x=>x.replace(/\s+/g,'').replace(/[\/-]/g,'.').replace(/\.$/,'');
-    const out=new Set(), fields=[];
-    const add=x=>{
-      for(const m of String(x||'').matchAll(range))out.add(canonical(m[1])+' ~ '+canonical(m[2]));
-    };
-    add(filter.innerText);
-    for(const el of filter.querySelectorAll('input,button,[role="button"],[aria-label],[title]')){
-      if(!visible(el))continue;
-      if(el.tagName==='INPUT'&&['text','date','search'].includes(el.type)){
-        add(el.value);
-        const m=String(el.value||'').match(single);
-        if(m)fields.push(canonical(m[1]));
-      }
-      add(el.getAttribute('aria-label'));add(el.getAttribute('title'));
-      if(el.tagName==='BUTTON'||el.getAttribute('role')==='button')add(el.innerText);
-    }
-    if(fields.length===2)out.add(fields.join(' ~ '));
-    else if(fields.length!==0&&out.size===0)return [];
-    return [...out];
+    return [canonical(m[1])+' ~ '+canonical(m[2])];
   }
   function evidence(core,doc=document,loc=location){
     const body=doc.body;
