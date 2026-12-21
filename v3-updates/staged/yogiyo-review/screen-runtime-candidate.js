@@ -37,8 +37,11 @@ module.exports=(function screenRuntime(){
        getComputedStyle(all[0]).backgroundColor==='rgb(255, 255, 255)'&&
        getComputedStyle(pending[0]).backgroundColor==='rgba(0, 0, 0, 0)')
     );
-    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&[...e.options].some(o=>text(o)==='최신순')):[];
-    const latest=selects.length===1?selects[0].selectedOptions[0]:null;
+    // Native option.innerText may be empty or differ in a closed select.
+    const optionText=o=>norm(o?.label||o?.textContent||o?.text||'');
+    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&!e.multiple&&[...e.options].some(o=>optionText(o)==='최신순')):[];
+    const sortSelect=selects.length===1?selects[0]:null;
+    const latest=sortSelect&&sortSelect.selectedIndex>=0?sortSelect.options[sortSelect.selectedIndex]:null;
     const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
     const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
     const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
@@ -52,8 +55,8 @@ module.exports=(function screenRuntime(){
       loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
       selectedShopId:stores.length===1?STORE:null,
       allSelected,
-      sortLabel:latest?text(latest):null,
-      sortVerified:!!latest&&latest.selected===true&&text(latest)==='최신순',
+      sortLabel:latest?optionText(latest):null,
+      sortVerified:!!latest&&latest.selected===true&&sortSelect.value===latest.value&&optionText(latest)==='최신순',
       rangeLabel:ranges.length===1?ranges[0]:'',
       periodLabel:all.length===1?text(all[0]):'',
       unansweredLabel:pending.length===1?text(pending[0]):'',
