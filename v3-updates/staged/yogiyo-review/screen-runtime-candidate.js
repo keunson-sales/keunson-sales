@@ -1,0 +1,72 @@
+'use strict';
+// Conservative staging adapter: no click, no auto-login, no popup suppression, no network.
+module.exports=(function screenRuntime(){
+  'use strict';
+  const STORE='1521681';
+  const compact=s=>String(s||'').replace(/[\s\-–]/g,'');
+  const norm=s=>String(s||'').replace(/\s+/g,' ').trim();
+  const text=e=>norm(e?.innerText??e?.textContent);
+  const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+  const active=e=>e.getAttribute('aria-selected')==='true'||e.getAttribute('aria-pressed')==='true'||e.getAttribute('aria-checked')==='true'||e.getAttribute('data-state')==='active'||e.selected===true||e.checked===true;
+  // No inferred active state from CSS colors. Require the actual active control.
+  function scrollContainer(cards,doc=document){
+    const list=[...cards.values()];
+    if(!list.length)return doc.scrollingElement;
+    const chain=[];
+    for(let e=list[0].parentElement;e&&e!==doc.body;e=e.parentElement){
+      if(/^(auto|scroll)$/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+4&&list.every(c=>e.contains(c)))chain.push(e);
+    }
+    const root=doc.scrollingElement;
+    // Nested independently scrollable regions need a verified adapter, not a guess.
+    if(chain.length>1||chain.length===1&&root&&root.scrollHeight>root.clientHeight+4)return null;
+    return chain[0]||root;
+  }
+  function evidence(core,doc=document,loc=location){
+    const body=doc.body;
+    if(!body)return {code:'BODY_NOT_READY'};
+    const bodyText=body.innerText||'';
+    const controls=[...doc.querySelectorAll('button,[role=button],[role=tab],select,option,input[type=radio],[aria-selected],[aria-pressed]')].filter(visible);
+    const all=controls.filter(e=>/^전체\s*\([\d,]+\)$/.test(text(e)));
+    const latest=controls.filter(e=>text(e)==='최신순');
+    const stores=[...doc.querySelectorAll('header *,nav *,aside *,[role=banner] *,button,[role=button],[role=combobox]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&/\bID\.?\s*1521681\b/.test(text(e)));
+    const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
+    const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
+    const lifetime=(bodyText.match(/(?:^|\n)\s*리뷰\s+([\d,]+)\s*(?:\n|$)/)||[])[1];
+    const editorOpen=[...doc.querySelectorAll('textarea,[contenteditable=true],[role=textbox]')].some(visible);
+    const dialogOpen=[...doc.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')].some(visible);
+    const cards=core.cards(doc);
+    const scroller=scrollContainer(cards,doc);
+    return {origin:loc.origin,path:loc.pathname.replace(/\/$/,''),
+      restricted:/비정상\s*동작|접근(?:이)?\s*제한|접속(?:이)?\s*제한|과도한\s*요청|too many requests|access denied|forbidden/i.test(bodyText),
+      loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
+      selectedShopId:stores.length?STORE:null,
+      allSelected:all.length===1&&active(all[0]),
+      sortLabel:latest.length===1?text(latest[0]):null,
+      sortVerified:latest.length===1&&active(latest[0]),
+      rangeLabel:ranges.length===1?ranges[0]:'',
+      periodLabel:all.length===1?text(all[0]):'',
+      unansweredLabel:unanswered.length===1?unanswered[0]:'',
+      lifetimeLabel:lifetime?'리뷰 '+lifetime:'',
+      editorOpen,dialogOpen,atTop:!!scroller&&Math.abs(scroller.scrollTop)<2};
+  }
+  function inspect(core,contract,today,doc=document,loc=location){
+    const e=evidence(core,doc,loc);
+    if(e.code)return e;
+    const proof=contract.verifyEvidence(e,today,STORE);
+    if(proof.code!=='SCREEN_CONTRACT_VERIFIED')return proof;
+    const rows=core.snapshot(doc);
+    if(core.total(doc)!==proof.expected||rows.length>proof.expected||rows.some(r=>!Array.isArray(r.warnings)||r.warnings.length)||new Set(rows.map(r=>r.id)).size!==rows.length)return {code:'PARSER_UNVERIFIED'};
+    if(proof.expected>0&&!rows.length)return {code:'ROWS_NOT_LOADED'};
+    return {...proof,detected:rows.length,rows};
+  }
+  function move(core,mode,doc=document){
+    const scroller=scrollContainer(core.cards(doc),doc);
+    if(!scroller)return {code:'SCROLL_UNVERIFIED'};
+    const before=scroller.scrollTop;
+    if(mode==='top')scroller.scrollTop=0;
+    else if(mode==='advance')scroller.scrollTop=Math.min(scroller.scrollHeight-scroller.clientHeight,before+Math.max(1,Math.floor(scroller.clientHeight*0.5)));
+    else return {code:'SCROLL_MODE_INVALID'};
+    return {code:'SCROLL_MOVED',before,after:scroller.scrollTop};
+  }
+  return {evidence,inspect,move,scrollContainer};
+})();
