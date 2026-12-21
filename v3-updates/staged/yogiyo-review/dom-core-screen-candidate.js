@@ -7,9 +7,13 @@ const ids=s=>[...String(s).matchAll(/리뷰\s*ID\s*[:：]?\s*(\d{5,20})(?!\d)/gi
 const visible=e=>!!e&&e.getClientRects().length>0&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
 const buttons=(root,label)=>[...root.querySelectorAll('button,[role="button"]')].filter(e=>visible(e)&&norm(txt(e))===label);
 function cards(root=document){
- const labels=[...root.querySelectorAll('body *')].filter(e=>e.children.length===0&&/리뷰\s*ID/i.test(norm(txt(e))));
  const map=new Map();
- for(const label of labels){let best=null;for(let e=label.parentElement;e&&e!==document.body;e=e.parentElement){const t=txt(e),keys=ids(t);if(new Set(keys).size>1)break;if(keys.length===1&&/주문\s*메뉴/.test(t)&&(/댓글쓰기|도움이 되었어요|사장님/.test(t))){if(/(?:\*{2,}|별점|\b[0-5]\s*점)/.test(t)||/\d+\s*(?:분|시간|일)\s*전|\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}/.test(t)){best=e;break;}}}if(best){const id=ids(txt(best))[0];if(!map.has(id))map.set(id,best);}}
+ for(const card of root.querySelectorAll('[class*="ReviewItem__Container-"]')){
+  const keys=ids(txt(card));
+  if(keys.length!==1)throw Error('REVIEW_CARD_ID_UNVERIFIED');
+  if(map.has(keys[0]))throw Error('REVIEW_CARD_DUPLICATE');
+  map.set(keys[0],card);
+ }
  return map;
 }
 function dateOf(s,now=new Date()){
