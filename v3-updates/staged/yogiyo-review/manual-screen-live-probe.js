@@ -160,8 +160,11 @@ module.exports=(function screenRuntime(){
        getComputedStyle(all[0]).backgroundColor==='rgb(255, 255, 255)'&&
        getComputedStyle(pending[0]).backgroundColor==='rgba(0, 0, 0, 0)')
     );
-    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&[...e.options].some(o=>text(o)==='최신순')):[];
-    const latest=selects.length===1?selects[0].selectedOptions[0]:null;
+    // Native option.innerText may be empty or differ in a closed select.
+    const optionText=o=>norm(o?.label||o?.textContent||o?.text||'');
+    const selects=filter?[...filter.querySelectorAll('select')].filter(e=>visible(e)&&!e.multiple&&[...e.options].some(o=>optionText(o)==='최신순')):[];
+    const sortSelect=selects.length===1?selects[0]:null;
+    const latest=sortSelect&&sortSelect.selectedIndex>=0?sortSelect.options[sortSelect.selectedIndex]:null;
     const stores=[...doc.querySelectorAll('[role="menu"][class*="StoreSelector__SelectedStore-"]')].filter(e=>visible(e)&&compact(text(e)).includes(compact('큰손닭강정 권선점'))&&[...e.querySelectorAll('[class*="StoreSelector__StoreNumber-"]')].some(n=>/^ID\.?\s*1521681$/.test(text(n))));
     const ranges=[...new Set((bodyText.match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?\s*[~～]\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g)||[]).map(norm))];
     const unanswered=[...new Set((bodyText.match(/미답변\s*\(\s*[\d,]+\s*\)/g)||[]).map(norm))];
@@ -175,8 +178,8 @@ module.exports=(function screenRuntime(){
       loginRequired:[...doc.querySelectorAll('input[type=password]')].some(visible),
       selectedShopId:stores.length===1?STORE:null,
       allSelected,
-      sortLabel:latest?text(latest):null,
-      sortVerified:!!latest&&latest.selected===true&&text(latest)==='최신순',
+      sortLabel:latest?optionText(latest):null,
+      sortVerified:!!latest&&latest.selected===true&&sortSelect.value===latest.value&&optionText(latest)==='최신순',
       rangeLabel:ranges.length===1?ranges[0]:'',
       periodLabel:all.length===1?text(all[0]):'',
       unansweredLabel:pending.length===1?text(pending[0]):'',
@@ -214,5 +217,19 @@ const rows=core.snapshot();
 const warnings={},ratings={};for(const r of rows){for(const w of r.warnings||[])warnings[w]=(warnings[w]||0)+1;ratings[r.rating??'unknown']=(ratings[r.rating??'unknown']||0)+1;}
 const verified=runtime.inspect(core,contract,today);
 const result={code:verified.code,screen:proof.code,today,expected:core.total(),detected:rows.length,all_selected:e.allSelected===true,latest_verified:e.sortVerified===true,store_verified:e.selectedShopId==='1521681',at_top:e.atTop===true,range_start:proof.range_start??null,range_end:proof.range_end??null,warnings,ratings,answered:rows.filter(r=>r.reply_status==='answered').length,unanswered:rows.filter(r=>r.reply_status==='unanswered').length,unknown:rows.filter(r=>r.reply_status==='unknown').length,db_write:false,portal_write:false};
+result.sort_controls=[...document.querySelectorAll('[class*="FilterSet__Container-"] select')].map(el=>({selected_index:el.selectedIndex,visible:el.getClientRects().length>0,options:[...el.options].map(o=>({label:o.label,text:o.textContent,selected:o.selected}))}));
+const mask=s=>String(s||'').trim().replace(/[^\s*]/gu,'x');
+result.nickname_exceptions=rows.filter(r=>r.warnings.includes('닉네임')).slice(0,3).map(r=>{
+ const card=core.cards().get(r.id);
+ const star=card?.querySelector('[role="img"][class*="StarRate__Container-"]');
+ let el=star;const chain=[];
+ for(let i=0;el&&el!==card&&i<5;i++,el=el.parentElement){
+  chain.push({tag:el.tagName,cls:el.getAttribute('class'),children:[...el.children].slice(0,6).map(n=>({tag:n.tagName,cls:n.getAttribute('class'),pattern:mask(n.innerText).slice(0,60)}))});
+ }
+ return {prefix_patterns:core.txt(card).split(/주문\s*메뉴/)[0].split(/\n+/).map(mask).filter(Boolean).slice(0,6),chain};
+});
+const scroller=runtime.scrollContainer(core.cards());
+result.scroll=scroller?{top:Math.round(scroller.scrollTop),height:scroller.clientHeight,scroll_height:scroller.scrollHeight}:null;
+
 console.log(JSON.stringify(result,null,2));return result;
 }catch(e){const result={code:'PROBE_ERROR',type:e?.name||'Error',db_write:false,portal_write:false};console.log(JSON.stringify(result));return result;}finally{if(previous===undefined)delete globalThis.KSYogiyoCore;else globalThis.KSYogiyoCore=previous;}})();
