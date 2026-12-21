@@ -14,6 +14,8 @@ class FakePage:
     def __init__(self):
         self.url, self.closed, self.reloads = URL, False, 0
         self.notice, self.status = None, 200
+        self.listeners = {}
+    def on(self, event, callback): self.listeners[event] = callback
     def is_closed(self): return self.closed
     async def close(self): self.closed = True
     async def reload(self, **kwargs):
@@ -91,6 +93,11 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.adapter.page.status = 429
         self.assertEqual((await self.tick(600))['reason'],'HTTP_RESTRICTED')
         self.assertEqual((await self.tick(1200))['code'],'NOT_ACTIVE')
+    async def test_async_http_429_stops_only_yogiyo(self):
+        await self.tick(0)
+        self.adapter.page.listeners['response'](SimpleNamespace(url=URL,status=429))
+        self.assertEqual((await self.tick(600))['reason'],'HTTP_RESTRICTED')
+        self.assertFalse(self.engine.baemin.closed)
     async def test_closed_page_recovers(self):
         await self.tick(0)
         await self.adapter.page.close()
