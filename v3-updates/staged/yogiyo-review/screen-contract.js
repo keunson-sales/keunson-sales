@@ -23,6 +23,7 @@ function verifyEvidence(e,today,shopId){
  if(!e||e.origin!=="https://ceo.yogiyo.co.kr"||e.path!=="/reviews")return {code:"WRONG_SCREEN"};
  if(e.restricted===true)return {code:"PORTAL_REVIEW_REQUIRED"};
  if(e.loginRequired===true)return {code:"LOGIN_REQUIRED"};
+ if(e.restricted!==false||e.loginRequired!==false)return {code:"AUTH_SCREEN_UNVERIFIED"};
  if(e.editorOpen!==false||e.dialogOpen!==false)return {code:"EDITOR_OR_DIALOG_UNVERIFIED"};
  if(typeof shopId!=="string"||!/^\d+$/.test(shopId)||e.selectedShopId!==shopId)return {code:"STORE_UNVERIFIED"};
  if(e.allSelected!==true||e.sortLabel!=="최신순"||e.sortVerified!==true)return {code:"FILTER_UNVERIFIED"};
@@ -50,6 +51,7 @@ function selftest(){
  t("count_conflict",go({unansweredLabel:"미답변 (45)"}).code==="REVIEW_COUNT_UNVERIFIED");
  t("lifetime_not_substitute",go({periodLabel:"리뷰 190"}).code==="REVIEW_COUNT_UNVERIFIED");
  t("restriction_stops",go({restricted:true}).code==="PORTAL_REVIEW_REQUIRED");
+ t("unknown_auth_stops",go({loginRequired:undefined}).code==="AUTH_SCREEN_UNVERIFIED");
  t("scroll_top_proof",go({atTop:false}).at_top===false);
  t("real_zero_period",go({periodLabel:"전체 (0)",unansweredLabel:"미답변 (0)"}).expected===0);
  return passed;
