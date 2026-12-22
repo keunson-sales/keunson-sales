@@ -1,26 +1,26 @@
 {
   "schema": 1,
-  "generation": 25,
-  "version": "1.28.3",
-  "source_commit": "7b9338c55f195522581640ae2dce749379faa1bd",
+  "generation": 26,
+  "version": "1.28.4",
+  "source_commit": "beb5399b115b3b5896228daecf62aa197b1535b2",
   "files": [
     {
       "name": "KeunsonCapture_V1_3.py",
-      "path": "collector-updates/releases/0025/KeunsonCapture_V1_3.py",
+      "path": "collector-updates/releases/0026/KeunsonCapture_V1_3.py",
       "size": 26524,
       "sha256": "9bce5e3fde6059f54da8e5c47d35eae960f04eb38ba0876c95f694a417aee5d1"
     },
     {
       "name": "KeunsonCapture_V1_7.py",
-      "path": "collector-updates/releases/0025/KeunsonCapture_V1_7.py",
+      "path": "collector-updates/releases/0026/KeunsonCapture_V1_7.py",
       "size": 6059,
       "sha256": "db9874b45e8e2d03b9306069730df3f33d1ba32421a6e88ab7cfe5386fcd5875"
     },
     {
       "name": "KeunsonUpload_V1_7.py",
-      "path": "collector-updates/releases/0025/KeunsonUpload_V1_7.py",
-      "size": 156247,
-      "sha256": "ae485a3bda73f5d22ce7e33c77130743cfb296a09a8927b7434afa1aeb952087"
+      "path": "collector-updates/releases/0026/KeunsonUpload_V1_7.py",
+      "size": 158417,
+      "sha256": "e3bc5a6d252d17b35c2b4682a94ccf2729c40124e11ddc4fb33252cdf3c2463d"
     }
   ]
 }
