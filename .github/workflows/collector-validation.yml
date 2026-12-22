@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'collector-updates/releases/0020/**'
+      - 'collector-updates/releases/0026/**'
+      - 'tests/collector_v1284_naver.py'
       - 'tests/collector_v1271.py'
       - '.github/workflows/collector-validation.yml'
 permissions:
@@ -14,3 +16,4 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: python3 tests/collector_v1271.py
+      - run: python3 tests/collector_v1284_naver.py
