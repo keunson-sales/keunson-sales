@@ -1,0 +1,12 @@
+{
+  "generation": 69,
+  "version": "0.3.69-reply-batch",
+  "base_generation": 68,
+  "activation": "manual hash-checked Gen69-update.py; Windows local regression suite and live heartbeat required",
+  "installer_sha256": "96c6d32652ea641d8b7115d20a922c38500cd12b4833e727b8dd0eb182ef4012",
+  "module_sha256": "a4958c35d5bf4626cd9eb26d133994bb0661da0b44127e8c948f669962bf5a3e",
+  "test_sha256": "ef647305ba4b027d83d2e979580f3870c6eb29497aeb2aa06639a92ee2755a22",
+  "offline_tests_passed": 10,
+  "live_portal_verified": false,
+  "scope": "approved Baemin reply batch only; no bid, settlement, or Coupang changes"
+}
