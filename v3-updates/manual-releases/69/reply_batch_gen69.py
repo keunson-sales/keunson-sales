@@ -33,6 +33,9 @@ CLAIM=r'''async ({device,max})=>{
 
 async def claim_group(db,device):
     result=await db.evaluate(CLAIM,{'device':device,'max':MAX_GROUP})
+    if result.get('error')=='REPLY_PRIOR_RUNNING_UNRESOLVED':
+        log('REPLY_PRIOR_RUNNING_UNRESOLVED','baemin.reviews',{'deferred':True})
+        return []
     if result.get('error'):raise PilotError(result['error'])
     rows=result.get('rows') or []
     return sorted(rows,key=lambda j:str(j['items'][0]['id']),reverse=True)
