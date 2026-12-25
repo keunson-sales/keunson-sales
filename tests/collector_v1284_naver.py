@@ -16,3 +16,7 @@ for invalid,amount in [(raw,12001),(raw.replace('[1인 세트]'.encode('cp949'),
     except ValueError:pass
     else:raise AssertionError('ambiguous receipt accepted')
 print('PASS: full release compile, wrapped Naver set, original receipt path, fail-closed ambiguity and total checks')
+
+# Run independent release regression checks in a clean interpreter.
+import subprocess
+subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name('collector_v1285_ddangyo.py'))],check=True)
