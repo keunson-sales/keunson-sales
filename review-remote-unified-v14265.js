@@ -41,7 +41,7 @@ function replyReady(h,w,now){
  const fresh=(r,ms)=>{const age=now-Date.parse(r?.checked_at);return Number.isFinite(age)&&age>=-30000&&age<=ms;};
  const gen=Number(h?.app_version?.split('.')[2]?.split('-')[0]);
  if(gen>=49&&h.state==='ok'&&fresh(h,900000))return true;
- return h?.app_version==='0.3.69-reply-batch'&&h.state==='error'&&h.code==='TimeoutError'&&w?.app_version===h.app_version&&w.state==='running'&&w.code==='WATCH_ALIVE'&&fresh(w,180000);
+ return ['0.3.69-reply-batch','0.3.70-reply-recovery'].includes(h?.app_version)&&h.state==='error'&&h.code==='TimeoutError'&&w?.app_version===h.app_version&&w.state==='running'&&w.code==='WATCH_ALIVE'&&fresh(w,180000);
 }
 async function requireBaeminReplyReady(db,u){
  const rows=await read(db.from('ks_v3_collection_status_v1').select('task,app_version,state,code,checked_at').eq('owner_id',u).in('task',['baemin.reviews','baemin.watch']));
