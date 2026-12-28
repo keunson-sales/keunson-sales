@@ -86,6 +86,10 @@ async function ksR7Close(r){
  }catch{}
  await chrome.storage.session.remove(KS_R7_SESSION);
 }
+chrome.windows.onFocusChanged.addListener(id=>{void (async()=>{
+ const x=(await chrome.storage.session.get(KS_R7_SESSION))[KS_R7_SESSION];
+ if(x?.windowId===id)await chrome.storage.session.remove(KS_R7_SESSION);
+})().catch(()=>{});});
 function ksR7Outcome(r,state,code){return {...r,stage:'FINISH',outcome:{state,result:{code,count:0,requested:r.job.items.length},safe:false}};}
 async function ksR7Finish(dash,cfg,r){
  const o=r.outcome,j=r.job;
@@ -131,8 +135,18 @@ async function ksR7Resume(dash,cfg){
   const o=r.outcome;
   // This operation is idempotent and never overwrites an already answered review.
   // On a transient DB failure the journal remains APPLYING, with no new portal submit.
-  if(o.verified.length){const n=await ksStoreCall(dash,'reviewResult',{device:cfg.device,job:r.job,verified:o.verified});if(n!==o.verified.length)throw Error('REPLY_DB_VERIFY_FAILED');}
-  r=await ksR7Put({...r,stage:'FINISH'});
+  if(o.verified.length){
+   try{const n=await ksStoreCall(dash,'reviewResult',{device:cfg.device,job:r.job,verified:o.verified});if(n!==o.verified.length)throw Error('REPLY_DB_VERIFY_FAILED');}
+   catch(e){
+    const attempts=(r.applyAttempts||0)+1;
+    if(attempts<3&&!/REPLY_DB_CONFLICT|APPROVAL_UNVERIFIED/.test(String(e?.message||e))){await ksR7Put({...r,applyAttempts:attempts});return true;}
+    const stop=ksR7Outcome(r,'uncertain','R7_DB_RECONCILE_UNVERIFIED_DO_NOT_RETRY');
+    stop.outcome.result.portal_verified_ids=o.verified.map(x=>x.id);
+    stop.outcome.result.portal_verified_count=o.verified.length;
+    r=await ksR7Put(stop);
+   }
+  }
+  if(r.stage==='APPLYING')r=await ksR7Put({...r,stage:'FINISH'});
  }
  if(r.stage==='FINISH'){await ksR7Finish(dash,cfg,r);return true;}
  return true;
