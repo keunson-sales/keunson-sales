@@ -1,5 +1,5 @@
 import pathlib, py_compile, sys
-root=pathlib.Path(__file__).resolve().parents[1]/'collector-updates'/'releases'/'0028'
+root=pathlib.Path(__file__).resolve().parents[1]/'collector-updates'/'releases'/'0029'
 for p in root.glob('*.py'):
     py_compile.compile(str(p),doraise=True)
 sys.path.insert(0,str(root))

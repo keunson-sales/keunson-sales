@@ -4,7 +4,7 @@ on:
     paths:
       - 'collector-updates/releases/0020/**'
       - 'collector-updates/releases/0026/**'
-      - 'collector-updates/releases/0028/**'
+      - 'collector-updates/releases/0029/**'
       - 'tests/collector_v1286_ddangyo.py'
       - 'tests/collector_v1284_naver.py'
       - 'tests/collector_v1271.py'
